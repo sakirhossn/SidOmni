@@ -37,7 +37,7 @@ export class ChannelsWebhooksController {
     return this.channels.ingestWebhook(
       accountId,
       rawBody,
-      req.headers as Record<string, string | string[] | undefined>,
+      req.headers,
       req.correlationId ?? '',
     );
   }

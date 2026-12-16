@@ -177,7 +177,7 @@ export async function ingestNormalizedChannelOrderInTx(
             fulfilmentStatus: normOrder.fulfilmentStatus,
             fulfilmentChannel: normOrder.fulfilmentChannel ?? null,
             preCreationCancellation: true,
-          } as Prisma.InputJsonValue,
+          },
           idempotencyKey: `ch-ord:${account.id}:${normOrder.externalOrderId}`,
           createdByUserId: actorUserId,
         },
@@ -384,7 +384,7 @@ export async function ingestNormalizedChannelOrderInTx(
         taxPaise: normOrder.taxPaise,
         shippingPaise: normOrder.shippingPaise,
         totalPaise: normOrder.totalPaise,
-      } as Prisma.InputJsonValue,
+      },
       externalUpdatedAt: extUpdatedAt,
       allocatedLocationId: isMarketplaceFulfilled ? null : account.defaultLocationId,
       currency: normOrder.currency.slice(0, 3),
@@ -400,7 +400,7 @@ export async function ingestNormalizedChannelOrderInTx(
       items: {
         create: mappedItems.map((m) => ({
           ...m,
-          componentSnapshotsJson: m.componentSnapshotsJson as unknown as Prisma.InputJsonValue,
+          componentSnapshotsJson: m.componentSnapshotsJson,
         })),
       },
     },

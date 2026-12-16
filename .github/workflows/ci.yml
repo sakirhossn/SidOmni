@@ -48,17 +48,40 @@ jobs:
       - name: Dependency Vulnerability Audit
         run: pnpm security:audit
 
+  gitleaks:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
       - name: Secret Scan (Gitleaks)
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  semgrep:
+    name: SAST Scan (Semgrep)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: SAST Scan (Semgrep)
         run: >-
           docker run --rm -v "${{ github.workspace }}:/src"
-          semgrep/semgrep:latest
+          semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
           semgrep scan --config p/typescript --config p/owasp-top-ten --error /src
 
+  trivy:
+    name: Filesystem Vulnerability & Misconfig Scan (Trivy)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Filesystem Vulnerability & Misconfig Scan (Trivy)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -72,7 +95,6 @@ jobs:
     permissions:
       actions: read
       contents: read
-      security-events: write
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
     with:
       runs-on: ubuntu-24.04

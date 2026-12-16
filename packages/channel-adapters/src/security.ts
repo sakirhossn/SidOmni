@@ -13,6 +13,7 @@ export interface EncryptedCredentialsEnvelope {
 }
 
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024; // 5 MB bounded response limit
+const GCM_AUTH_TAG_LENGTH = 16;
 
 const SECRET_KEYS = new Set([
   'accesstoken',
@@ -73,7 +74,7 @@ export function encryptChannelCredentials(
   const key = resolveEncryptionKeyMaterial(keyVersion, env);
   const iv = randomBytes(12);
   const aad = buildCredentialsAad(organizationId, accountId, keyVersion);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: GCM_AUTH_TAG_LENGTH });
   cipher.setAAD(aad);
   const plaintext = Buffer.from(JSON.stringify(credentials), 'utf8');
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
@@ -98,7 +99,7 @@ export function decryptChannelCredentials(
   const ciphertext = Buffer.from(envelope.ciphertext, 'base64');
   const aad = buildCredentialsAad(organizationId, accountId, envelope.keyVersion);
 
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: GCM_AUTH_TAG_LENGTH });
   decipher.setAAD(aad);
   decipher.setAuthTag(authTag);
   const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
@@ -280,7 +281,7 @@ export async function safeChannelFetch(rawUrl: string, opts: SafeFetchOptions = 
       callback: (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void,
     ) => {
       if (typeof options === 'function') {
-        callback = options as unknown as typeof callback;
+        callback = options;
         options = {};
       }
       if (opts.lookupFn) {
@@ -288,13 +289,13 @@ export async function safeChannelFetch(rawUrl: string, opts: SafeFetchOptions = 
           .then((addrs) => {
             for (const a of addrs) {
               if (!isLocalhostTest && isBlockedIpAddress(a.address)) {
-                callback(new SsrfBlockedError(`DNS rebinding blocked IP: ${a.address}`) as NodeJS.ErrnoException, '');
+                callback(new SsrfBlockedError(`DNS rebinding blocked IP: ${a.address}`), '');
                 return;
               }
             }
             const first = addrs[0];
             if (!first) {
-              callback(new SsrfBlockedError(`No DNS records for ${hostname}`) as NodeJS.ErrnoException, '');
+              callback(new SsrfBlockedError(`No DNS records for ${hostname}`), '');
               return;
             }
             if ((options as { all?: boolean }).all) {
@@ -317,13 +318,13 @@ export async function safeChannelFetch(rawUrl: string, opts: SafeFetchOptions = 
         const list = Array.isArray(addresses) ? addresses : [];
         for (const a of list) {
           if (!isLocalhostTest && isBlockedIpAddress(a.address)) {
-            callback(new SsrfBlockedError(`Connection-time DNS check blocked IP: ${a.address}`) as NodeJS.ErrnoException, '');
+            callback(new SsrfBlockedError(`Connection-time DNS check blocked IP: ${a.address}`), '');
             return;
           }
         }
         const first = list[0];
         if (!first) {
-          callback(new SsrfBlockedError(`No DNS records for ${hostname}`) as NodeJS.ErrnoException, '');
+          callback(new SsrfBlockedError(`No DNS records for ${hostname}`), '');
           return;
         }
         if ((options as { all?: boolean }).all) {

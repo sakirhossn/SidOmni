@@ -21,7 +21,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<RequestWithCorrelation>();
     const correlationId = request.correlationId ?? 'unknown';
 
-    let statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
+    let statusCode: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let errorCode: string = API_ERROR_CODES.INTERNAL_ERROR;
     let message = 'An unexpected error occurred';
 
@@ -41,14 +41,10 @@ export class SafeExceptionFilter implements ExceptionFilter {
           message = obj.message.join('; ');
         }
       }
-      if (statusCode === HttpStatus.TOO_MANY_REQUESTS) {
+      if (statusCode === 429) {
         errorCode = API_ERROR_CODES.RATE_LIMITED;
       }
-      if (
-        statusCode === HttpStatus.UNAUTHORIZED ||
-        statusCode === HttpStatus.FORBIDDEN ||
-        statusCode === HttpStatus.TOO_MANY_REQUESTS
-      ) {
+      if (statusCode === 401 || statusCode === 403 || statusCode === 429) {
         const ipHash = request.ip
           ? createHash('sha256').update(request.ip).digest('hex').slice(0, 16)
           : 'unknown';
@@ -56,9 +52,9 @@ export class SafeExceptionFilter implements ExceptionFilter {
         this.logger.warn(
           JSON.stringify({
             eventType:
-              statusCode === HttpStatus.TOO_MANY_REQUESTS
+              statusCode === 429
                 ? 'RATE_LIMITED'
-                : statusCode === HttpStatus.UNAUTHORIZED
+                : statusCode === 401
                   ? 'AUTH_FAILURE'
                   : 'ACCESS_DENIED',
             statusCode,

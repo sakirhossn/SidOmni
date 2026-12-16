@@ -369,7 +369,7 @@ export class AmazonAdapter implements ChannelAdapter {
         updatedAt: asStr(o.LastUpdateDate ?? o.PurchaseDate, new Date().toISOString()),
       };
 
-      items.push(validateProviderData(normalizedOrderSchema, normOrder, 'AMAZON') as NormalizedChannelOrder);
+      items.push(validateProviderData<NormalizedChannelOrder>(normalizedOrderSchema, normOrder, 'AMAZON'));
     }
 
     return {

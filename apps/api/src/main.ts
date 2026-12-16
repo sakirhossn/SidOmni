@@ -10,6 +10,7 @@ import { AppModule } from './app.module';
 
 async function bootstrap(): Promise<void> {
   const env = validateServerEnv(process.env);
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- NestApplicationOptions extends NestApplicationContextOptions class in @nestjs/common
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
     rawBody: true,

@@ -297,7 +297,7 @@ export class ShopifyAdapter implements ChannelAdapter {
       createdAt: asStr(o.createdAt ?? o.created_at, new Date().toISOString()),
       updatedAt: asStr(o.updatedAt ?? o.updated_at, new Date().toISOString()),
     };
-    return validateProviderData(normalizedOrderSchema, normalized, 'SHOPIFY') as NormalizedChannelOrder;
+    return validateProviderData<NormalizedChannelOrder>(normalizedOrderSchema, normalized, 'SHOPIFY');
   }
 
   async fetchOrders(

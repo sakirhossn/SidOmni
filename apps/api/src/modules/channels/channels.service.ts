@@ -1043,7 +1043,7 @@ export class ChannelsService {
           status: 'QUEUED',
           idempotencyKey: `wh:${webhookEventId}`,
           expectedCredentialRevision: acct.credentialRevision,
-          payloadJson: { webhookEventId } as Prisma.InputJsonValue,
+          payloadJson: { webhookEventId },
           createdByUserId: acct.createdByUserId,
         },
       });
@@ -1369,7 +1369,7 @@ export class ChannelsService {
           duplicateRows,
           errorRows: errors.length,
           previewJson: previewRows as unknown as Prisma.InputJsonValue,
-          errorsJson: errors as unknown as Prisma.InputJsonValue,
+          errorsJson: errors,
           createdByUserId: auth.userId,
         },
       });
@@ -1510,7 +1510,7 @@ export class ChannelsService {
             status: nextStatus,
             appliedRows,
             errorRows: errors.length,
-            errorsJson: errors as unknown as Prisma.InputJsonValue,
+            errorsJson: errors,
             appliedAt: new Date(),
           },
         });

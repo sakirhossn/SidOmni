@@ -44,6 +44,53 @@ describe('channel-adapters security & contracts', () => {
     ).toThrow();
   });
 
+  it('enforces 16-byte AES-256-GCM authTagLength, preserves legacy compatibility, and rejects tampered/malformed payloads', () => {
+    const orgA = '11111111-1111-4111-8111-111111111111';
+    const acct = '33333333-3333-4333-8333-333333333333';
+    const valid = encryptChannelCredentials(orgA, acct, { accessToken: 'shpat_compat_456' }, 'v1', env);
+    expect(Buffer.from(valid.authTag, 'base64').length).toBe(16);
+
+    // Existing encrypted envelopes (default 16-byte GCM tag) remain decryptable
+    expect(decryptChannelCredentials(orgA, acct, valid, env)).toEqual({ accessToken: 'shpat_compat_456' });
+
+    // Modified ciphertext must fail authentication
+    const ctBuf = Buffer.from(valid.ciphertext, 'base64');
+    ctBuf[0] = (ctBuf[0] ?? 0) ^ 0xff;
+    expect(() =>
+      decryptChannelCredentials(orgA, acct, { ...valid, ciphertext: ctBuf.toString('base64') }, env),
+    ).toThrow();
+
+    // Incorrect authentication tag (flipped byte) must fail
+    const tagBuf = Buffer.from(valid.authTag, 'base64');
+    tagBuf[0] = (tagBuf[0] ?? 0) ^ 0xff;
+    expect(() =>
+      decryptChannelCredentials(orgA, acct, { ...valid, authTag: tagBuf.toString('base64') }, env),
+    ).toThrow();
+
+    // Truncated authentication tag (< 16 bytes) must be rejected by authTagLength: 16
+    expect(() =>
+      decryptChannelCredentials(orgA, acct, { ...valid, authTag: tagBuf.subarray(0, 8).toString('base64') }, env),
+    ).toThrow();
+
+    // Incorrect key must fail
+    expect(() =>
+      decryptChannelCredentials(orgA, acct, valid, {
+        CREDENTIALS_ENCRYPTION_KEY_V1: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      }),
+    ).toThrow();
+
+    // Malformed payloads must fail
+    expect(() =>
+      decryptChannelCredentials(orgA, acct, { ...valid, iv: 'not-valid-iv' }, env),
+    ).toThrow();
+    expect(() =>
+      decryptChannelCredentials(orgA, acct, { ...valid, keyVersion: 'invalid' }, env),
+    ).toThrow();
+    expect(() =>
+      decryptChannelCredentials(orgA, acct, { ciphertext: '', iv: '', authTag: '', keyVersion: 'v1' }, env),
+    ).toThrow();
+  });
+
   it('redacts all secret fields recursively', () => {
     const clean = redactCredentials({
       shopDomain: 'demo.myshopify.com',

@@ -753,7 +753,7 @@ export class ImportsService {
           errorRows: errors.length,
           failedRows: errors.length,
           errorsJson: errors as unknown as Prisma.InputJsonValue,
-          payloadJson: validRows as unknown as Prisma.InputJsonValue,
+          payloadJson: validRows,
           columnMappingJson: (input.columnMapping ?? Prisma.JsonNull) as Prisma.InputJsonValue,
           createdByUserId: auth.userId,
         },
@@ -765,7 +765,7 @@ export class ImportsService {
             jobId: created.id,
             rowNumber: rr.rowNumber,
             rowHash: rr.rowHash,
-            rowData: rr.rowData as Prisma.InputJsonValue,
+            rowData: rr.rowData,
             status: rr.status,
             errorMessage: rr.errorMessage,
           })),
@@ -798,7 +798,7 @@ export class ImportsService {
     if (!job) {
       throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Import job not found' });
     }
-    this.assertImportPermissions(auth, job.jobType as ImportType);
+    this.assertImportPermissions(auth, job.jobType);
 
     const pendingRows = await this.prisma.runInTenant(auth.organizationId, (tx) =>
       tx.importJobRow.findMany({
@@ -930,7 +930,7 @@ export class ImportsService {
     if (!preCheck) {
       throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Import job not found' });
     }
-    this.assertImportPermissions(auth, preCheck.jobType as ImportType);
+    this.assertImportPermissions(auth, preCheck.jobType);
     this.assertJobOwnership(auth, preCheck.createdByUserId);
 
     const shouldQueue = Boolean(opts.async) || preCheck.validRows > 100;
@@ -1027,7 +1027,7 @@ export class ImportsService {
     if (!job) {
       throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Import job not found' });
     }
-    this.assertImportPermissions(auth, job.jobType as ImportType);
+    this.assertImportPermissions(auth, job.jobType);
     this.assertJobOwnership(auth, job.createdByUserId);
 
     const claimed = await this.prisma.runInTenant(auth.organizationId, async (tx) => {
@@ -1063,7 +1063,7 @@ export class ImportsService {
     if (!job) {
       throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Import job not found' });
     }
-    this.assertImportPermissions(auth, job.jobType as ImportType);
+    this.assertImportPermissions(auth, job.jobType);
     this.assertJobOwnership(auth, job.createdByUserId);
 
     const cancelled = await this.prisma.runInTenant(auth.organizationId, async (tx) => {
@@ -1536,12 +1536,12 @@ export class ImportsService {
           organizationId: auth.organizationId,
           exportType: type,
           format,
-          filtersJson: filters as Prisma.InputJsonValue,
+          filtersJson: filters,
           status: 'COMPLETED',
           recordCount,
           storageKey,
           requiredCostRead,
-          locationScopeSnapshot: scopeSnapshot as Prisma.InputJsonValue,
+          locationScopeSnapshot: scopeSnapshot,
           createdByUserId: auth.userId,
           expiresAt,
           completedAt: new Date(),

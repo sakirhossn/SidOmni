@@ -319,7 +319,7 @@ export class FlipkartAdapter implements ChannelAdapter {
         updatedAt: asStr(s.updatedAt ?? firstItem?.orderDate, new Date().toISOString()),
       };
 
-      orders.push(validateProviderData(normalizedOrderSchema, normOrder, 'FLIPKART') as NormalizedChannelOrder);
+      orders.push(validateProviderData<NormalizedChannelOrder>(normalizedOrderSchema, normOrder, 'FLIPKART'));
     }
 
     return {

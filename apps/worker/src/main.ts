@@ -4,7 +4,6 @@ import {
   executeImportRowInTx,
   executeStockMutationInTx,
   runInTenantTransaction,
-  type Prisma,
 } from '@sidomni/database';
 import {
   ROLE_PERMISSIONS,
@@ -273,7 +272,7 @@ export async function processQueuedImportJob(
         skippedRows: totalSkipped,
         failedRows: totalFailed,
         errorRows: totalFailed,
-        errorsJson: consolidatedErrors as unknown as Prisma.InputJsonValue,
+        errorsJson: consolidatedErrors,
         lastError: consolidatedErrors[0]?.message ?? null,
         completedAt: new Date(),
       },

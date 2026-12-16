@@ -633,7 +633,7 @@ export class OrdersService {
             sgstPaise: gst.sgst,
             igstPaise: gst.igst,
             lineTotalPaise: gst.lineTotal,
-            componentSnapshotsJson: kitSnap as unknown as Prisma.InputJsonValue,
+            componentSnapshotsJson: kitSnap,
           });
         }
 
@@ -1169,7 +1169,7 @@ export class OrdersService {
                     trackingNumber: shipment.trackingNumber,
                     items: trackingItems,
                   },
-                } as unknown as Prisma.InputJsonValue,
+                },
                 createdByUserId: auth.userId,
               },
             });
@@ -2119,7 +2119,7 @@ export class OrdersService {
               igstPaise: igst.toString(),
               statutoryNotice: 'Provisional GST tax computation subject to CA/accountant validation before filing.',
             },
-            sellerSnapshotJson: sellerSnapshot as Prisma.InputJsonValue,
+            sellerSnapshotJson: sellerSnapshot,
             customerSnapshotJson: customerSnapshot ? (customerSnapshot as Prisma.InputJsonValue) : Prisma.JsonNull,
             addressSnapshotJson: addressSnapshot ? (addressSnapshot as Prisma.InputJsonValue) : Prisma.JsonNull,
             itemsSnapshotJson: itemSnapshots as unknown as Prisma.InputJsonValue,
@@ -2626,7 +2626,7 @@ export class OrdersService {
               parentInvoiceNumber: parent.invoiceNumber,
               creditNoteReason: input.reason.trim(),
               isPartialCreditNote: !isFullCredit,
-            } as Prisma.InputJsonValue,
+            },
             sellerSnapshotJson: parent.sellerSnapshotJson as Prisma.InputJsonValue,
             customerSnapshotJson: parent.customerSnapshotJson
               ? (parent.customerSnapshotJson as Prisma.InputJsonValue)
@@ -2634,7 +2634,7 @@ export class OrdersService {
             addressSnapshotJson: parent.addressSnapshotJson
               ? (parent.addressSnapshotJson as Prisma.InputJsonValue)
               : Prisma.JsonNull,
-            itemsSnapshotJson: cnItemsSnapshot as unknown as Prisma.InputJsonValue,
+            itemsSnapshotJson: cnItemsSnapshot,
             issuedByUserId: auth.userId,
           },
         });
