@@ -14,7 +14,7 @@
     "@sidomni/shared": "workspace:*",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",
-    "geist": "1.10.0",
+    "geist": "1.9.2",
     "lucide-react": "1.91.0",
     "next": "16.5.1",
     "react": "19.3.1",
@@ -23,7 +23,7 @@
   "devDependencies": {
     "@sidomni/config": "workspace:*",
     "@tailwindcss/postcss": "4.3.5",
-    "@types/node": "26.6.12",
+    "@types/node": "26.6.11",
     "@types/react": "19.1.2",
     "@types/react-dom": "19.1.2",
     "eslint": "10.17.0",
