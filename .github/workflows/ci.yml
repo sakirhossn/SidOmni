@@ -6,20 +6,23 @@ on:
   pull_request:
     branches: [main, develop]
 
+permissions:
+  contents: read
+
 jobs:
   quality-and-security:
     name: Lint, Typecheck, Unit Tests & Audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 12.16.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: '.node-version'
           cache: 'pnpm'
@@ -46,31 +49,35 @@ jobs:
         run: pnpm security:audit
 
       - name: Secret Scan (Gitleaks)
-        uses: gitleaks/gitleaks-action@v2.3.9
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: SAST Scan (Semgrep)
-        uses: semgrep/semgrep-action@v1
-        with:
-          config: p/typescript p/owasp-top-ten
-
-      - name: Vulnerability Scan (OSV-Scanner)
-        uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
-        with:
-          scan-args: --lockfile=pnpm-lock.yaml
+        run: >-
+          docker run --rm -v "${{ github.workspace }}:/src"
+          semgrep/semgrep:latest
+          semgrep scan --config p/typescript --config p/owasp-top-ten --error /src
 
       - name: Filesystem Vulnerability & Misconfig Scan (Trivy)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
           severity: CRITICAL,HIGH
           exit-code: '1'
 
+  osv-scanner:
+    name: OSV Vulnerability Scan
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    with:
+      scan-args: '--lockfile=pnpm-lock.yaml'
+      fail-on-vuln: true
+      upload-sarif: false
+
   postgres-rls-verification:
     name: PostgreSQL Migrations & FORCE RLS Verification
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16-alpine
@@ -86,11 +93,11 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 12.16.1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: '.node-version'
           cache: 'pnpm'
