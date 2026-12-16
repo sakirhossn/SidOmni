@@ -125,10 +125,12 @@ pnpm --filter @sidomni/web start
 ### 4. Verification Suite
 
 ```bash
+pnpm ci:validate
 pnpm lint
 pnpm typecheck
 pnpm test
 pnpm security:audit
+pnpm audit
 node scripts/verify-phase08-pregate.mjs
 node scripts/verify-backup-restore-drill.mjs
 # For synthetic HS256 JWT Playwright tests, run @sidomni/api with SUPABASE_USE_LEGACY_HS256=true:
@@ -144,6 +146,9 @@ pnpm test:e2e
 | [Environment Setup Guide](./docs/ENVIRONMENT-SETUP.md) | Windows/Linux/macOS installation, secret generation & Supabase Auth setup |
 | [Deployment & Rollback Guide](./docs/DEPLOYMENT.md) | Staging/Production checklists, rollback procedure & estimated hosting requirements |
 | [Production Readiness Checklist](./docs/PRODUCTION-READINESS-CHECKLIST.md) | Release gates, verified test results, cutover checklist & known limitations |
+| [Release Notes (v1.0.0-rc)](./docs/RELEASE-NOTES-v1.0.0-rc.md) | Release candidate summary, security/supply-chain fixes & approval gates |
+| [Channel Integration Guide](./docs/CHANNEL-INTEGRATION-GUIDE.md) | Shopify, WooCommerce & Custom Web setup, HMAC & AES-256-GCM security |
+| [Marketplace Guides](./docs/INTEGRATIONS.md) | Secure setup for [Amazon](./docs/AMAZON-INTEGRATION-GUIDE.md), [Flipkart](./docs/FLIPKART-INTEGRATION-GUIDE.md) & [Meesho](./docs/MEESHO-INTEGRATION-GUIDE.md) |
 | [System Architecture](./docs/ARCHITECTURE.md) | Modular monolith, worker topology & Architecture Decision Records (ADRs) |
 | [Security Architecture](./docs/SECURITY.md) | OWASP ASVS L2 controls, RLS, MFA, CSRF, AES-256-GCM & release gates |
 | [Backup & Recovery Guide](./docs/BACKUP-RECOVERY.md) | RPO/RTO targets, PITR requirements & restoration drill procedure |

@@ -1,8 +1,8 @@
 # SidOmni — Project Status & Acceptance Criteria
 
 **Last Updated:** 2026-12-16  
-**Current Phase:** Phase 08.1 RC2 Final Release Closure **COMPLETE** *(Awaiting Explicit User Approval to Deploy to Production)*  
-**Security Controls Status:** `SEC-01` through `SEC-09` (local gates) `VERIFIED` (`66/66` unit tests, `38/38` Playwright E2E/WCAG 2.2 AA, `pnpm db:rls:verify`, `verify-phase08-pregate.mjs`, `verify-phase05-marketplaces.mjs`, `perf-benchmark.mjs`, `verify-backup-restore-drill.mjs`).
+**Current Phase:** Version 1.0 Release Candidate (`v1.0.0-rc`, Commit `1cd90cb`) **READY FOR FINAL APPROVAL** *(Awaiting Explicit User Approval to Tag `v1.0.0` & Deploy to Production)*  
+**Security Controls Status:** `SEC-01` through `SEC-09` `VERIFIED` (GitHub Actions CI Run #7 `6/6` jobs passed: `quality-and-security`, `gitleaks`, `semgrep`, `trivy`, `osv-scanner`, `postgres-rls-verification`; `pnpm audit` 0 vulnerabilities; `pnpm ci:validate` passed; `pnpm db:rls:verify` passed).
 
 ---
 
@@ -21,7 +21,7 @@
 
 ## 2. Remaining Notes / Pre-CI / Cloud Items
 
-1. **CI-Only Scanners:** `gitleaks`, `semgrep`, `trivy`, and `osv-scanner` are configured in `.github/workflows/ci.yml` and not installed locally on Windows; local `scripts/check-secrets.mjs` and `pnpm security:audit` passed.
+1. **CI Security Scanners:** GitHub Actions CI Run #7 (`1cd90cb`) passed all 6 jobs (`quality-and-security`, `gitleaks`, `semgrep`, `trivy`, `osv-scanner`, `postgres-rls-verification`) with `minimumReleaseAge: 10080`, `blockExoticSubdeps: true`, `trustPolicy: no-downgrade`, and `authTagLength: 16` enforced.
 2. **Supabase Dev Project:** Restore `Confirm email = ON` and disable public signup in Supabase Dashboard (**Authentication → Providers → Email**); live signup test (`verify-phase01-live.mjs`) hit Supabase free-tier `429 over_email_send_rate_limit`.
 3. **Cloud Deployment:** Production deployment, managed KMS, and private S3/GCS object storage remain unconfigured (Phase 08).
 4. **Redundant Design Kit:** Verified against `docs/design.md` and `assets/branding/` and deleted `SidOmni-design-kit.zip`.

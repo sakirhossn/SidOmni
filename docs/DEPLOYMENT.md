@@ -26,7 +26,7 @@
    - `COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS=https://app.sidomni.example`
    - `DATABASE_URL` using least-privilege `sidomni_app` (`NOBYPASSRLS`) and `DIRECT_DATABASE_URL` using `sidomni_migrator` (only for migration jobs)
    - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_USE_LEGACY_HS256=false`
-   - `CSRF_SECRET` (≥ 32 bytes random), `HEALTH_CHECK_TOKEN`, `ACTIVE_KEY_VERSION`, `CREDENTIALS_ENCRYPTION_KEY_<version>` (stored in KMS/Vault)
+   - `CSRF_SECRET` (≥ 32 bytes random), `HEALTH_CHECK_TOKEN`, `ACTIVE_CREDENTIALS_KEY_VERSION`, `CREDENTIALS_ENCRYPTION_KEY_<VERSION>` (e.g. `CREDENTIALS_ENCRYPTION_KEY_V1`, stored in KMS/Vault)
 3. **Authentication Hardening (Supabase Dashboard):**
    - Set **Confirm email = ON** and **Disable public self-signup** in production (use admin-provisioned invites or `OWNER_ONBOARDING_TOKEN` only when 0 organizations exist).
    - Enable TOTP MFA (`aal2`) for `ORG_OWNER`, `SUPER_ADMIN`, `FINANCE`, `OPS_MANAGER`, and sensitive permissions.
@@ -72,3 +72,37 @@
 | **Object Storage** | Local `.storage/` or staging bucket | Private S3/GCS/Supabase Storage (≥ 50 GB, versioned) | Signed URLs (`≤ 5 min`) for product media, invoices & labels |
 | **Secrets / KMS** | `.env` in staging host | Managed KMS / Vault | Stores `CREDENTIALS_ENCRYPTION_KEY_*`, `CSRF_SECRET`, `HEALTH_CHECK_TOKEN` |
 | **Monitoring** | Console / log drain | Structured JSON log drain + uptime alerts | Alerts on `/health/ready`, worker heartbeat > 2m, DLQ > 0, 5xx spikes |
+
+---
+
+## 6. Step-by-Step Staging & Production Deployment Runbook
+
+1. **Pre-Flight Verification:**
+   - Confirm `main` CI is green (`quality-and-security`, `gitleaks`, `semgrep`, `trivy`, `osv-scanner`, `postgres-rls-verification`).
+   - Run `pnpm install --frozen-lockfile && pnpm ci:validate && pnpm build`.
+2. **Database Role & Schema Migration:**
+   - On first provision, execute `infrastructure/postgres/init-roles.sql` as superuser/admin to create `sidomni_migrator`, `sidomni_app` (`NOBYPASSRLS`), and `sidomni_maintenance`.
+   - Run `pnpm db:migrate` using `DIRECT_DATABASE_URL` (`sidomni_migrator`).
+   - Run `pnpm db:rls:verify` using `DATABASE_URL` (`sidomni_app`) to verify `FORCE ROW LEVEL SECURITY`, `NOBYPASSRLS`, and locked `auth_rate_limits`.
+3. **Service Rollout Order:**
+   - Deploy `apps/api` (`node apps/api/dist/main.js`) and verify `GET /api/v1/health/live` (`200 OK`).
+   - Deploy `apps/worker` (`node apps/worker/dist/main.js`) as an independent persistent process and verify `GET /api/v1/health/ready` (`X-Health-Token: $HEALTH_CHECK_TOKEN`) reports DB + worker heartbeats healthy.
+   - Deploy `apps/web` (`pnpm --filter @sidomni/web start`) behind TLS 1.2+ reverse proxy.
+4. **First-Owner Bootstrap (Empty Database Only):**
+   - Complete `/onboarding` using `OWNER_ONBOARDING_TOKEN` (automatically disabled once `organizations` count > 0), then enroll TOTP MFA (`aal2`).
+
+---
+
+## 7. GitHub Branch Protection & Repository Security Settings
+
+Configure the following on `sakirhossn/SidOmni` (`main` branch):
+- **Require pull request before merging** (minimum 1 approving review, dismiss stale approvals on new commits).
+- **Require status checks to pass before merging** (strict / up-to-date branch required):
+  - `Lint, Typecheck, Unit Tests & Audit` (`quality-and-security`)
+  - `Secret Scan (Gitleaks)` (`gitleaks`)
+  - `SAST Scan (Semgrep)` (`semgrep`)
+  - `Filesystem Vulnerability & Misconfig Scan (Trivy)` (`trivy`)
+  - `OSV Vulnerability Scan` (`osv-scanner`)
+  - `PostgreSQL Migrations & FORCE RLS Verification` (`postgres-rls-verification`)
+- **Do not allow bypassing** the above settings (`enforce_admins: true`); disable force-pushes and branch deletions on `main`.
+- **Repository Security:** Enable GitHub Dependabot alerts, Secret Scanning, and Push Protection; restrict `GITHUB_TOKEN` default workflow permissions to **Read repository contents** (`contents: read`).
