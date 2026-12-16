@@ -1,0 +1,21 @@
+# SidOmni — Security Control Matrix
+
+**Last Updated:** 2026-12-15 (Phase 04.1 Complete)  
+**Policy:** Controls are marked `VERIFIED` only when backed by actual executed test/scan evidence. Controls scheduled for later phases are marked `PLANNED`.
+
+| Control ID | Domain | Requirement & Acceptance Criteria | Target Phase | Verification Method | Status |
+|---|---|---|---|---|---|
+| **SEC-01** | Auth & MFA | Mandatory TOTP MFA (`aal2`) for `ORG_OWNER`, `ADMIN`, `OPS_MANAGER`, `ACCOUNTANT`, and sensitive permissions; server rejects `aal1` on protected routes (`403 MFA_REQUIRED`). | Phase 01 | Unit tests (`RbacGuard`, `AuthGuard`) + live Supabase TOTP MFA & `aal1`/`aal2` API integration (`scripts/verify-phase01-live.mjs`) | `VERIFIED` |
+| **SEC-02** | Session & CSRF | `HttpOnly; Secure; SameSite=Lax` cookies; CSRF token required on all cookie-auth mutations; idle/absolute timeouts; remote revocation works. | Phase 01 | Unit tests (`session-lifecycle.test.ts`) + live CSRF, refresh, `sessions/revoke-all`, and replay rejection (`scripts/verify-phase01-live.mjs`) | `VERIFIED` |
+| **SEC-03** | Recent Auth | Role changes, session revocation, credential edits, GSTIN edits, refunds, and sensitive exports require `stepUpVerifiedAt <= 10 min`. | Phase 01 / 07 | Unit tests + live challenge-based TOTP step-up & replay rejection (`scripts/verify-phase01-live.mjs`) | `VERIFIED` |
+| **SEC-04** | Tenant Isolation (RLS) | `sidomni_app` role has `NOBYPASSRLS`; `FORCE ROW LEVEL SECURITY` on all tenant tables; `SET LOCAL app.current_org_id` per transaction; missing context fails closed. | Phase 01 | `pnpm db:rls:verify` (`sidomni_app` `NOBYPASSRLS`, fail-closed) + live cross-tenant DB & API isolation (`scripts/verify-phase01-live.mjs`) | `VERIFIED` |
+| **SEC-05** | Credential Encryption | AES-256-GCM with unique 12-byte IV, AAD (`org:channel:key_version`), separate `CREDENTIALS_ENCRYPTION_KEY`, strict version-specific lookup (no fallback), key rotation support, zero log/API leakage. | Phase 04 / 04.1 | `packages/channel-adapters` unit tests + `scripts/verify-phase04-channels.mjs` + `scripts/verify-phase04_1-hardening.mjs` (AES-256-GCM, key rotation `v1->v2`, AAD tamper rejection, strict version lookup, revocation during sync, audit/API redaction) | `VERIFIED (Phase 04.1)` |
+| **SEC-06** | Webhook & SSRF | Provider-specific signature/token verification + replay window (`±5 min`); connection-time DNS-rebinding & private/loopback IP block + no unsafe redirects + PII minimization. | Phase 04 / 04.1 | `packages/channel-adapters` unit tests + `scripts/verify-phase04-channels.mjs` + `scripts/verify-phase04_1-hardening.mjs` (raw-body HMAC, replay window, dedup, connection-time DNS-rebinding & 302 SSRF block) | `VERIFIED (Phase 04.1)` |
+| **SEC-07** | File & PDF Safety | Magic-byte + size validation; CSV/Excel formula neutralization (`=,+,-,@,\t,\r`); Playwright PDF blocks external/internal network requests. | Phase 02 / 03 | Phase 02.2 CSV/XLSX bounds + Phase 03.1 offline/route-aborted Playwright PDF SSRF block (`verify-phase03_1-hardening.mjs`) | `VERIFIED (Phase 03.1)` |
+| **SEC-08** | Inventory & Financial ACID | `SELECT ... FOR UPDATE` reservation; append-only `inventory_movements` & `audit_logs` (`REVOKE UPDATE/DELETE`); integer paise math. | Phase 02 / 03 | `REVOKE UPDATE/DELETE` on `audit_logs` (`0001`) & `inventory_movements` (`0004`); unified `@sidomni/database` `inventory-core`, concurrent transfer/reversal protection, weighted avg `BigInt` paise math, `REPEATABLE READ` reconciliation, and live `pg-boss` worker tests verified in `verify-phase02_1-hardening.mjs` & `verify-phase02_2-corrections.mjs` | `VERIFIED (Phase 02.2 Inventory)` |
+| **SEC-09** | DevSecOps & Gates | Gitleaks, `pnpm audit`/OSV-Scanner, Semgrep, Trivy pass with 0 unresolved Critical/High; WCAG 2.2 AA; backup restore drill passes. | Phase 01–08 | Local `pnpm audit --audit-level=high` (0 High/Critical), `pnpm lint`, `pnpm typecheck`, `pnpm build`, `43` unit/regression tests, `14/14` Playwright `@axe-core/playwright` (0 violations) | `VERIFIED (Phase 02.2 Local Gates)` *(CI Gitleaks/Semgrep/Trivy/OSV-Scanner configured in `.github/workflows/ci.yml`, unexecuted locally)* |
+
+---
+
+## Verified False Positives Registry
+*(Empty — no findings suppressed.)*

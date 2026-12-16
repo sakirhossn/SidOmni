@@ -1,0 +1,17 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  "@prisma/engines": true
+  "@scarf/scarf": false
+  esbuild: true
+  prisma: true
+
+overrides:
+  effect: ">=3.22.1 <4.0.0"
+  unzipper: ">=0.12.5"
+minimumReleaseAgeExclude:
+  - eslint-scope@9.1.3
+  - eslint@10.17.0
+  - lucide-react@1.91.0

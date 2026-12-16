@@ -1,0 +1,27 @@
+{
+  "name": "@sidomni/worker",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run src"
+  },
+  "dependencies": {
+    "@sidomni/database": "workspace:*",
+    "@sidomni/shared": "workspace:*",
+    "pg-boss": "12.41.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@sidomni/config": "workspace:*",
+    "@types/node": "22.15.3",
+    "eslint": "10.17.0",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

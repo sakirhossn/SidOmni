@@ -1,0 +1,112 @@
+name: SidOmni CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  quality-and-security:
+    name: Lint, Typecheck, Unit Tests & Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        run: pnpm db:generate
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit Tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: Dependency Vulnerability Audit
+        run: pnpm security:audit
+
+      - name: Secret Scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: SAST Scan (Semgrep)
+        uses: semgrep/semgrep-action@v1
+        with:
+          config: p/typescript p/owasp-top-ten
+
+      - name: Vulnerability Scan (OSV-Scanner)
+        uses: google/osv-scanner-action/osv-scanner-action@v1
+        with:
+          scan-args: --lockfile=pnpm-lock.yaml
+
+      - name: Filesystem Vulnerability & Misconfig Scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+
+  postgres-rls-verification:
+    name: PostgreSQL Migrations & FORCE RLS Verification
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: sidomni_dev
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - name: Bootstrap Least-Privilege Roles
+        env:
+          PGPASSWORD: ci_postgres_password
+        run: |
+          psql -h localhost -U postgres -d sidomni_dev -f infrastructure/postgres/init-roles.sql
+      - name: Run Prisma Migrations as sidomni_migrator
+        env:
+          DATABASE_URL: postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public
+          DIRECT_DATABASE_URL: postgresql://sidomni_migrator:CHANGE_ME_MIGRATOR_PASSWORD@localhost:5432/sidomni_dev?schema=public
+        run: pnpm db:migrate
+      - name: Verify NOBYPASSRLS & Fail-Closed RLS as sidomni_app
+        env:
+          DATABASE_URL: postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public
+        run: pnpm db:rls:verify

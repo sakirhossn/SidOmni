@@ -1,0 +1,841 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { getIndianFinancialYear, hasPermission, type RoleCode } from '@sidomni/shared';
+import { CheckCircle2, Download, Eye, FileSpreadsheet, IndianRupee, Landmark } from 'lucide-react';
+import { apiFetch } from '@/lib/api-client';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { StatusIndicator } from '@/components/ui/badge';
+import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
+import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
+
+type FinanceTab = 'overview' | 'settlements' | 'gst';
+
+interface LocationItem {
+  id: string;
+  code: string;
+  name: string;
+}
+
+interface ChannelAccountItem {
+  id: string;
+  platform: string;
+  accountName: string;
+  status: string;
+}
+
+interface FinanceOverviewResponse {
+  disclaimer: string;
+  summary: {
+    totalOrders: number;
+    grossSalesPaise: string;
+    posReceivedPaise: string;
+    marketplaceSettledPaise: string;
+    receivedPaymentsPaise: string;
+    customerReceivablesPaise: string;
+    marketplaceSettlementReceivablesPaise: string;
+    supplierTotalInvoicedPaise: string;
+    supplierPaidPaise: string;
+    supplierPayablesPaise: string;
+    creditNotesPaise: string;
+    refundsTotalPaise: string;
+    marketplaceFeesPaise: string;
+  };
+  pagination: {
+    page: number;
+    limit: number;
+    salesTotal: number;
+    purchasesTotal: number;
+  };
+  salesRegister: Array<{ id: string; orderNumber: string; channelCode: string; status: string; totalPaise: string }>;
+  purchaseRegister: Array<{
+    id: string;
+    invoiceNumber: string;
+    status: string;
+    totalPaise: string;
+    paidPaise: string;
+    supplier?: { name: string } | null;
+  }>;
+}
+
+interface SettlementLineRecord {
+  id: string;
+  transactionId?: string | null;
+  externalOrderId: string;
+  orderId?: string | null;
+  externalSku?: string | null;
+  transactionType: string;
+  grossSalesPaise: string;
+  netAmountPaise: string;
+  matchStatus: string;
+  discrepancyReason?: string | null;
+}
+
+interface SettlementRecord {
+  id: string;
+  platform: string;
+  channelAccountId?: string | null;
+  locationId?: string | null;
+  settlementRef: string;
+  settlementDate: string;
+  grossSalesPaise: string;
+  netSettlementPaise: string;
+  actualPaidPaise: string;
+  variancePaise: string;
+  acceptedVariancePaise?: string;
+  matchedCount: number;
+  unmatchedCount: number;
+  correctionCount?: number;
+  status: string;
+  notes?: string | null;
+  lines?: SettlementLineRecord[];
+}
+
+interface SettlementListResponse {
+  items: SettlementRecord[];
+  meta: { page: number; limit: number; total: number; totalPages: number };
+}
+
+interface SettlementPreviewResponse {
+  valid: boolean;
+  warnings: string[];
+  summary: {
+    rowCount: number;
+    matchedCount: number;
+    unmatchedCount: number;
+    ambiguousCount: number;
+    grossSalesPaise: string;
+    netSettlementPaise: string;
+    actualPaidPaise: string;
+    variancePaise: string;
+  };
+  lines: Array<{
+    externalOrderId: string;
+    orderId: string | null;
+    matchStatus: string;
+    discrepancyReason: string | null;
+    netAmountPaise: string;
+  }>;
+}
+
+interface GstReportResponse {
+  financialYear: string;
+  month: number | null;
+  inputTaxCreditDisclaimer?: string;
+  summary: {
+    outputTaxablePaise: string;
+    outputCgstPaise: string;
+    outputSgstPaise: string;
+    outputIgstPaise: string;
+    creditNoteTaxablePaise?: string;
+    creditNoteTaxPaise: string;
+    netOutputTaxablePaise?: string;
+    netOutputTaxPaise: string;
+    inputPurchaseTaxPaise: string;
+    recordedPurchaseTaxPaise?: string;
+    tcsPaise: string;
+    tdsPaise: string;
+    invoiceCount: number;
+    creditNoteCount: number;
+  };
+  hsnSummary: Array<{ hsnCode: string; taxablePaise: string; cgstPaise: string; sgstPaise: string; igstPaise: string }>;
+  rateSummary: Array<{ gstRateBps: number; taxablePaise: string; totalTaxPaise: string }>;
+}
+
+function formatInr(paise: string | number | bigint): string {
+  return `₹${(Number(paise) / 100).toFixed(2)}`;
+}
+
+function statusTone(s: string): 'success' | 'warning' | 'error' | 'neutral' {
+  if (s === 'RECONCILED' || s === 'MATCHED' || s === 'MANUALLY_RECONCILED' || s === 'PAID' || s === 'DELIVERED') return 'success';
+  if (s === 'DISCREPANCY' || s === 'UNMATCHED' || s === 'CANCELLED') return 'error';
+  if (s === 'PENDING_RECONCILIATION' || s === 'PARTIAL' || s === 'UNPAID') return 'warning';
+  return 'neutral';
+}
+
+const ctrlCls =
+  'min-h-[44px] sm:min-h-[38px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px]';
+
+export default function FinancePage() {
+  const [role, setRole] = useState<RoleCode | null>(null);
+  const [tab, setTab] = useState<FinanceTab>('overview');
+  const [overview, setOverview] = useState<FinanceOverviewResponse | null>(null);
+  const [settlements, setSettlements] = useState<SettlementRecord[]>([]);
+  const [gstReport, setGstReport] = useState<GstReportResponse | null>(null);
+  const [locations, setLocations] = useState<LocationItem[]>([]);
+  const [channelAccounts, setChannelAccounts] = useState<ChannelAccountItem[]>([]);
+
+  // Shared filters
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [channelFilter, setChannelFilter] = useState('');
+  const [locationFilter, setLocationFilter] = useState('');
+  const [page, setPage] = useState(1);
+
+  // GST filters
+  const [fy, setFy] = useState<string>(() => getIndianFinancialYear());
+  const [month, setMonth] = useState<string>('');
+
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Settlement import & preview form
+  const [platform, setPlatform] = useState<'AMAZON' | 'FLIPKART' | 'MEESHO'>('AMAZON');
+  const [channelAccountId, setChannelAccountId] = useState('');
+  const [settlementLocationId, setSettlementLocationId] = useState('');
+  const [settlementRef, setSettlementRef] = useState('');
+  const [settlementDate, setSettlementDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [actualPaidInr, setActualPaidInr] = useState('0.00');
+  const [csvText, setCsvText] = useState('');
+  const [preview, setPreview] = useState<SettlementPreviewResponse | null>(null);
+
+  // Active settlement detail / resolution / reconciliation / correction
+  const [selectedSettlementId, setSelectedSettlementId] = useState<string | null>(null);
+  const [lineOrderInputs, setLineOrderInputs] = useState<Record<string, string>>({});
+  const [lineReasonInputs, setLineReasonInputs] = useState<Record<string, string>>({});
+  const [reconcilePaidInr, setReconcilePaidInr] = useState('');
+  const [reconcileNotes, setReconcileNotes] = useState('');
+  const [acceptVariance, setAcceptVariance] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const ovQs = new URLSearchParams({ page: String(page), limit: '50' });
+      if (fromDate) ovQs.set('from', fromDate);
+      if (toDate) ovQs.set('to', toDate);
+      if (channelFilter) ovQs.set('channelCode', channelFilter);
+      if (locationFilter) ovQs.set('locationId', locationFilter);
+
+      const gstQs = new URLSearchParams({ financialYear: fy });
+      if (month) gstQs.set('month', month);
+      if (locationFilter) gstQs.set('locationId', locationFilter);
+
+      const settQs = new URLSearchParams({ page: '1', limit: '50' });
+      if (locationFilter) settQs.set('locationId', locationFilter);
+
+      const [me, ov, setList, gst, locs, accs] = await Promise.all([
+        apiFetch<{ role: RoleCode | null }>('/auth/me').catch(() => ({ role: null })),
+        apiFetch<FinanceOverviewResponse>(`/finance/overview?${ovQs.toString()}`),
+        apiFetch<SettlementListResponse | SettlementRecord[]>(`/finance/settlements?${settQs.toString()}`),
+        apiFetch<GstReportResponse>(`/finance/gst?${gstQs.toString()}`),
+        apiFetch<{ data?: LocationItem[] } | LocationItem[]>('/locations').catch(() => []),
+        apiFetch<ChannelAccountItem[]>('/finance/channel-accounts').catch(() => []),
+      ]);
+      if (me.role) setRole(me.role);
+      setOverview(ov);
+      setSettlements(Array.isArray(setList) ? setList : setList.items);
+      setGstReport(gst);
+      setLocations(Array.isArray(locs) ? locs : (locs.data ?? []));
+      setChannelAccounts(Array.isArray(accs) ? accs : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load finance workspace');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, fromDate, toDate, channelFilter, locationFilter, fy, month]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const canReconcile = role ? hasPermission(role, 'refund:approve') || hasPermission(role, 'purchasing:approve') : false;
+  const canExport = role ? hasPermission(role, 'export:financial') : false;
+  const platformAccounts = channelAccounts.filter((a) => a.platform === platform);
+  const selectedSettlement = settlements.find((s) => s.id === selectedSettlementId) ?? null;
+
+  if (loading && !overview) return <LoadingSkeleton rows={6} />;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-[28px] font-semibold text-[var(--color-foreground)]">Finance, Settlements &amp; GST</h1>
+        <p className="mt-1 text-[14px] text-[var(--color-muted-foreground)]">
+          Operational sales &amp; purchase registers, customer &amp; marketplace receivables, payables, settlement reconciliation, and India GST summaries.
+        </p>
+      </div>
+
+      {overview?.disclaimer && (
+        <div role="note" className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-4 py-2.5 text-[12px] text-[var(--color-muted-foreground)]">
+          {overview.disclaimer}
+        </div>
+      )}
+
+      {error && <ErrorState message={error} onRetry={() => void load()} />}
+      {statusMsg && (
+        <div role="status" className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 text-[13px] text-[var(--color-foreground)]">
+          {statusMsg}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 sm:grid-cols-5">
+        <input type="date" aria-label="From Date (IST)" className={ctrlCls} value={fromDate} onChange={(e) => { setPage(1); setFromDate(e.target.value); }} />
+        <input type="date" aria-label="To Date (IST)" className={ctrlCls} value={toDate} onChange={(e) => { setPage(1); setToDate(e.target.value); }} />
+        <select aria-label="Channel Filter" className={ctrlCls} value={channelFilter} onChange={(e) => { setPage(1); setChannelFilter(e.target.value); }}>
+          <option value="">All Channels</option>
+          <option value="AMAZON">Amazon</option>
+          <option value="FLIPKART">Flipkart</option>
+          <option value="MEESHO">Meesho</option>
+          <option value="LOCAL_SHOP">Local Shop (POS)</option>
+          <option value="DIRECT">Direct</option>
+          <option value="WHOLESALE">Wholesale</option>
+        </select>
+        <select aria-label="Warehouse Filter" className={ctrlCls} value={locationFilter} onChange={(e) => { setPage(1); setLocationFilter(e.target.value); }}>
+          <option value="">All Authorized Locations</option>
+          {locations.map((loc) => (
+            <option key={loc.id} value={loc.id}>{loc.code} — {loc.name}</option>
+          ))}
+        </select>
+        <Button variant="secondary" onClick={() => { setFromDate(''); setToDate(''); setChannelFilter(''); setLocationFilter(''); setPage(1); }}>
+          Reset Filters
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Finance sections">
+        <Button variant={tab === 'overview' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'overview'} onClick={() => setTab('overview')}>
+          <IndianRupee className="h-4 w-4" aria-hidden="true" />
+          Overview &amp; Registers
+        </Button>
+        <Button variant={tab === 'settlements' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'settlements'} onClick={() => setTab('settlements')}>
+          <Landmark className="h-4 w-4" aria-hidden="true" />
+          Marketplace Settlements ({settlements.length})
+        </Button>
+        <Button variant={tab === 'gst' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'gst'} onClick={() => setTab('gst')}>
+          <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+          India GST Reporting
+        </Button>
+      </div>
+
+      {tab === 'overview' && overview && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Gross Sales ({overview.summary.totalOrders})</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.grossSalesPaise)}</div>
+            </Card>
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Customer Receivables (Direct/POS)</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.customerReceivablesPaise)}</div>
+            </Card>
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Marketplace Receivables</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.marketplaceSettlementReceivablesPaise)}</div>
+            </Card>
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Supplier Payables</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.supplierPayablesPaise)}</div>
+            </Card>
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Marketplace Fees</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.marketplaceFeesPaise)}</div>
+            </Card>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card>
+              <h2 className="mb-3 text-[16px] font-semibold">Sales Register ({overview.pagination.salesTotal})</h2>
+              {overview.salesRegister.length === 0 ? (
+                <EmptyState title="No sales in period" description="Orders in selected filters appear here." />
+              ) : (
+                <DataTableWrapper label="Sales Register">
+                  <table className="w-full text-left">
+                    <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
+                      <tr>
+                        <TableHeadCell>Order</TableHeadCell>
+                        <TableHeadCell>Channel</TableHeadCell>
+                        <TableHeadCell>Status</TableHeadCell>
+                        <TableHeadCell numeric>Total</TableHeadCell>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--color-border)]">
+                      {overview.salesRegister.map((o) => (
+                        <tr key={o.id}>
+                          <TableCell mono>{o.orderNumber}</TableCell>
+                          <TableCell>{o.channelCode}</TableCell>
+                          <TableCell><StatusIndicator tone={statusTone(o.status)} label={o.status} /></TableCell>
+                          <TableCell numeric mono>{formatInr(o.totalPaise)}</TableCell>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </DataTableWrapper>
+              )}
+            </Card>
+
+            <Card>
+              <h2 className="mb-3 text-[16px] font-semibold">Purchase Register ({overview.pagination.purchasesTotal})</h2>
+              {overview.purchaseRegister.length === 0 ? (
+                <EmptyState title="No supplier invoices" description="Recorded supplier invoices appear here." />
+              ) : (
+                <DataTableWrapper label="Purchase Register">
+                  <table className="w-full text-left">
+                    <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
+                      <tr>
+                        <TableHeadCell>Invoice</TableHeadCell>
+                        <TableHeadCell>Supplier</TableHeadCell>
+                        <TableHeadCell>Status</TableHeadCell>
+                        <TableHeadCell numeric>Balance</TableHeadCell>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--color-border)]">
+                      {overview.purchaseRegister.map((inv) => {
+                        const bal = BigInt(inv.totalPaise) - BigInt(inv.paidPaise);
+                        return (
+                          <tr key={inv.id}>
+                            <TableCell mono>{inv.invoiceNumber}</TableCell>
+                            <TableCell>{inv.supplier?.name ?? '—'}</TableCell>
+                            <TableCell><StatusIndicator tone={statusTone(inv.status)} label={inv.status} /></TableCell>
+                            <TableCell numeric mono>{formatInr(bal)}</TableCell>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </DataTableWrapper>
+              )}
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {tab === 'settlements' && (
+        <div className="space-y-6">
+          {canReconcile && (
+            <Card>
+              <h2 className="mb-3 text-[16px] font-semibold">Preview &amp; Import Marketplace Settlement CSV</h2>
+              <form
+                className="grid gap-3 sm:grid-cols-6"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setBusyKey('imp-set');
+                  setError(null);
+                  setStatusMsg(null);
+                  const actualPaidPaise = Math.round(Number(actualPaidInr || '0') * 100);
+                  void apiFetch('/finance/settlements/import', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      platform,
+                      ...(channelAccountId ? { channelAccountId } : {}),
+                      ...(settlementLocationId ? { locationId: settlementLocationId } : {}),
+                      settlementRef,
+                      settlementDate,
+                      actualPaidPaise,
+                      csvText,
+                    }),
+                  })
+                    .then(() => {
+                      setStatusMsg(`Settlement ${settlementRef} imported.`);
+                      setSettlementRef('');
+                      setCsvText('');
+                      setPreview(null);
+                      return load();
+                    })
+                    .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Settlement import failed'))
+                    .finally(() => setBusyKey(null));
+                }}
+              >
+                <select
+                  className={ctrlCls}
+                  aria-label="Platform"
+                  value={platform}
+                  onChange={(e) => {
+                    setPlatform(e.target.value as 'AMAZON' | 'FLIPKART' | 'MEESHO');
+                    setChannelAccountId('');
+                  }}
+                >
+                  <option value="AMAZON">Amazon</option>
+                  <option value="FLIPKART">Flipkart</option>
+                  <option value="MEESHO">Meesho</option>
+                </select>
+                <select className={ctrlCls} aria-label="Seller Account" value={channelAccountId} onChange={(e) => setChannelAccountId(e.target.value)}>
+                  <option value="">All Seller Accounts</option>
+                  {platformAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>{acc.accountName}</option>
+                  ))}
+                </select>
+                <select className={ctrlCls} aria-label="Settlement Warehouse" value={settlementLocationId} onChange={(e) => setSettlementLocationId(e.target.value)}>
+                  <option value="">All / Org-Wide</option>
+                  {locations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>{loc.code}</option>
+                  ))}
+                </select>
+                <input className={ctrlCls} placeholder="Settlement Reference #" value={settlementRef} onChange={(e) => setSettlementRef(e.target.value)} required />
+                <input className={ctrlCls} type="date" aria-label="Settlement Date" value={settlementDate} onChange={(e) => setSettlementDate(e.target.value)} required />
+                <input className={ctrlCls} type="number" step="0.01" placeholder="Actual Paid ₹" value={actualPaidInr} onChange={(e) => setActualPaidInr(e.target.value)} required />
+                <textarea
+                  className="sm:col-span-6 min-h-[96px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 font-mono text-[12px]"
+                  placeholder="external_order_id,transaction_id,gross_sales_inr,commission_inr,shipping_fee_inr,collection_fee_inr,ad_deduction_inr,refund_deduction_inr,tcs_inr,tds_inr,other_adjustment_inr"
+                  value={csvText}
+                  onChange={(e) => setCsvText(e.target.value)}
+                  required
+                />
+                <div className="sm:col-span-6 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busyKey === 'prev-set' || !csvText.trim() || !settlementRef.trim()}
+                    onClick={() => {
+                      setBusyKey('prev-set');
+                      setError(null);
+                      const actualPaidPaise = Math.round(Number(actualPaidInr || '0') * 100);
+                      void apiFetch<SettlementPreviewResponse>('/finance/settlements/preview', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          platform,
+                          ...(channelAccountId ? { channelAccountId } : {}),
+                          ...(settlementLocationId ? { locationId: settlementLocationId } : {}),
+                          settlementRef,
+                          settlementDate,
+                          actualPaidPaise,
+                          csvText,
+                        }),
+                      })
+                        .then((res) => setPreview(res))
+                        .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Preview failed'))
+                        .finally(() => setBusyKey(null));
+                    }}
+                  >
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                    Preview &amp; Validate
+                  </Button>
+                  <Button type="submit" disabled={busyKey === 'imp-set'}>
+                    Import Settlement
+                  </Button>
+                </div>
+              </form>
+
+              {preview && (
+                <div className="mt-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-3 text-[13px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                    <span>
+                      Preview: {preview.summary.rowCount} rows · Matched: {preview.summary.matchedCount} · Unmatched: {preview.summary.unmatchedCount} · Ambiguous: {preview.summary.ambiguousCount}
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      Expected Net {formatInr(preview.summary.netSettlementPaise)} | Variance {formatInr(preview.summary.variancePaise)}
+                    </span>
+                  </div>
+                  {preview.warnings.length > 0 && (
+                    <ul className="mt-2 list-disc pl-5 text-[12px] text-[var(--color-muted-foreground)]">
+                      {preview.warnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
+
+          <Card>
+            <h2 className="mb-3 text-[16px] font-semibold">Settlement History</h2>
+            {settlements.length === 0 ? (
+              <EmptyState title="No settlements imported" description="Import Amazon, Flipkart, or Meesho CSV statements above." />
+            ) : (
+              <DataTableWrapper label="Settlement History">
+                <table className="w-full text-left">
+                  <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
+                    <tr>
+                      <TableHeadCell>Platform</TableHeadCell>
+                      <TableHeadCell>Reference</TableHeadCell>
+                      <TableHeadCell>Status</TableHeadCell>
+                      <TableHeadCell numeric>Expected Net</TableHeadCell>
+                      <TableHeadCell numeric>Actual Paid</TableHeadCell>
+                      <TableHeadCell numeric>Variance</TableHeadCell>
+                      <TableHeadCell>Actions</TableHeadCell>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {settlements.map((s) => (
+                      <tr key={s.id}>
+                        <TableCell>{s.platform}</TableCell>
+                        <TableCell mono>{s.settlementRef}</TableCell>
+                        <TableCell><StatusIndicator tone={statusTone(s.status)} label={s.status} /></TableCell>
+                        <TableCell numeric mono>{formatInr(s.netSettlementPaise)}</TableCell>
+                        <TableCell numeric mono>{formatInr(s.actualPaidPaise)}</TableCell>
+                        <TableCell numeric mono>{formatInr(s.variancePaise)}</TableCell>
+                        <TableCell>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              setSelectedSettlementId(selectedSettlementId === s.id ? null : s.id);
+                              setReconcilePaidInr((Number(s.actualPaidPaise) / 100).toFixed(2));
+                              setReconcileNotes(s.notes ?? '');
+                              setAcceptVariance(false);
+                            }}
+                          >
+                            {selectedSettlementId === s.id ? 'Close' : 'Inspect'}
+                          </Button>
+                        </TableCell>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </DataTableWrapper>
+            )}
+          </Card>
+
+          {selectedSettlement && (
+            <Card>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-[16px] font-semibold">
+                  Settlement {selectedSettlement.settlementRef} ({selectedSettlement.platform})
+                </h3>
+                <StatusIndicator tone={statusTone(selectedSettlement.status)} label={selectedSettlement.status} />
+              </div>
+              <DataTableWrapper label="Settlement Lines">
+                <table className="w-full text-left">
+                  <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
+                    <tr>
+                      <TableHeadCell>External Order ID</TableHeadCell>
+                      <TableHeadCell>Match</TableHeadCell>
+                      <TableHeadCell numeric>Net Amount</TableHeadCell>
+                      <TableHeadCell>Manual Resolution</TableHeadCell>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {(selectedSettlement.lines ?? []).map((ln) => (
+                      <tr key={ln.id}>
+                        <TableCell mono>
+                          {ln.externalOrderId}
+                          {ln.discrepancyReason && <div className="text-[11px] text-[var(--color-muted-foreground)]">{ln.discrepancyReason}</div>}
+                        </TableCell>
+                        <TableCell><StatusIndicator tone={statusTone(ln.matchStatus)} label={ln.matchStatus} /></TableCell>
+                        <TableCell numeric mono>{formatInr(ln.netAmountPaise)}</TableCell>
+                        <TableCell>
+                          {ln.matchStatus === 'UNMATCHED' && selectedSettlement.status !== 'RECONCILED' && canReconcile ? (
+                            <div className="flex flex-wrap gap-2">
+                              <input
+                                className="w-44 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px]"
+                                placeholder="Order UUID (optional)"
+                                value={lineOrderInputs[ln.id] ?? ''}
+                                onChange={(e) => setLineOrderInputs((p) => ({ ...p, [ln.id]: e.target.value }))}
+                              />
+                              <input
+                                className="w-44 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px]"
+                                placeholder="Discrepancy reason"
+                                value={lineReasonInputs[ln.id] ?? ''}
+                                onChange={(e) => setLineReasonInputs((p) => ({ ...p, [ln.id]: e.target.value }))}
+                              />
+                              <Button
+                                size="sm"
+                                disabled={busyKey === `res-${ln.id}`}
+                                onClick={() => {
+                                  setBusyKey(`res-${ln.id}`);
+                                  setError(null);
+                                  void apiFetch(`/finance/settlements/lines/${ln.id}/resolve`, {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                      ...(lineOrderInputs[ln.id]?.trim() ? { orderId: lineOrderInputs[ln.id]?.trim() } : {}),
+                                      ...(lineReasonInputs[ln.id]?.trim() ? { discrepancyReason: lineReasonInputs[ln.id]?.trim() } : {}),
+                                    }),
+                                  })
+                                    .then(() => {
+                                      setStatusMsg(`Line ${ln.externalOrderId} resolved.`);
+                                      return load();
+                                    })
+                                    .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Line resolution failed'))
+                                    .finally(() => setBusyKey(null));
+                                }}
+                              >
+                                Resolve
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-[12px] text-[var(--color-muted-foreground)]">{ln.orderId ? `Order ${ln.orderId.slice(0, 8)}` : '—'}</span>
+                          )}
+                        </TableCell>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </DataTableWrapper>
+
+              {canReconcile && (
+                <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-[var(--color-border)] pt-4">
+                  <div className="w-40">
+                    <label className="mb-1 block text-[12px] text-[var(--color-muted-foreground)]">Actual Paid (₹)</label>
+                    <input className={ctrlCls} type="number" step="0.01" value={reconcilePaidInr} onChange={(e) => setReconcilePaidInr(e.target.value)} />
+                  </div>
+                  <div className="min-w-[220px] flex-1">
+                    <label className="mb-1 block text-[12px] text-[var(--color-muted-foreground)]">
+                      {selectedSettlement.status === 'RECONCILED' ? 'Audited Correction Reason' : 'Reconciliation / Discrepancy Note'}
+                    </label>
+                    <input className={ctrlCls} value={reconcileNotes} onChange={(e) => setReconcileNotes(e.target.value)} placeholder="Enter note or reason..." />
+                  </div>
+                  {selectedSettlement.status !== 'RECONCILED' &&
+                    Math.round(Number(reconcilePaidInr || '0') * 100) !== Number(selectedSettlement.netSettlementPaise) && (
+                      <label className="flex items-center gap-2 text-[13px] text-[var(--color-foreground)]">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-primary)]"
+                          checked={acceptVariance}
+                          onChange={(e) => setAcceptVariance(e.target.checked)}
+                        />
+                        <span>Accept non-zero variance</span>
+                      </label>
+                    )}
+                  {selectedSettlement.status !== 'RECONCILED' ? (
+                    <Button
+                      disabled={
+                        busyKey === 'rec-set' ||
+                        selectedSettlement.unmatchedCount > 0 ||
+                        (Math.round(Number(reconcilePaidInr || '0') * 100) !== Number(selectedSettlement.netSettlementPaise) &&
+                          (!acceptVariance || !reconcileNotes.trim()))
+                      }
+                      onClick={() => {
+                        setBusyKey('rec-set');
+                        setError(null);
+                        void apiFetch(`/finance/settlements/${selectedSettlement.id}/reconcile`, {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            actualPaidPaise: Math.round(Number(reconcilePaidInr || '0') * 100),
+                            acceptVariance,
+                            notes: reconcileNotes,
+                          }),
+                        })
+                          .then(() => {
+                            setStatusMsg(`Settlement ${selectedSettlement.settlementRef} reconciled.`);
+                            return load();
+                          })
+                          .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Reconciliation failed'))
+                          .finally(() => setBusyKey(null));
+                      }}
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      Finalize Reconciliation
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      disabled={busyKey === 'corr-set' || reconcileNotes.trim().length < 5}
+                      onClick={() => {
+                        setBusyKey('corr-set');
+                        setError(null);
+                        void apiFetch(`/finance/settlements/${selectedSettlement.id}/correct`, {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            actualPaidPaise: Math.round(Number(reconcilePaidInr || '0') * 100),
+                            reason: reconcileNotes,
+                          }),
+                        })
+                          .then(() => {
+                            setStatusMsg(`Audited correction applied to ${selectedSettlement.settlementRef}.`);
+                            return load();
+                          })
+                          .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Correction failed'))
+                          .finally(() => setBusyKey(null));
+                      }}
+                    >
+                      Apply Audited Correction
+                    </Button>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
+
+      {tab === 'gst' && gstReport && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <input className="w-32 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px]" aria-label="Financial Year" value={fy} onChange={(e) => setFy(e.target.value)} />
+            <select className="w-40 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px]" aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+              <option value="">Full FY</option>
+              {[4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3].map((m) => (
+                <option key={m} value={String(m)}>Month {m}</option>
+              ))}
+            </select>
+            {canExport && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const qs = new URLSearchParams({ financialYear: fy });
+                  if (month) qs.set('month', month);
+                  if (locationFilter) qs.set('locationId', locationFilter);
+                  void apiFetch<string>(`/finance/gst/export?${qs.toString()}`)
+                    .then((csv) => {
+                      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `sidomni-gst-${fy}${month ? `-m${month}` : ''}.csv`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    })
+                    .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Export failed'));
+                }}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Export HSN CSV
+              </Button>
+            )}
+          </div>
+
+          {gstReport.inputTaxCreditDisclaimer && (
+            <div role="note" className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-4 py-2 text-[12px] text-[var(--color-muted-foreground)]">
+              {gstReport.inputTaxCreditDisclaimer}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Output Taxable ({gstReport.summary.invoiceCount} inv)</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(gstReport.summary.outputTaxablePaise)}</div>
+            </Card>
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Net Output GST</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(gstReport.summary.netOutputTaxPaise)}</div>
+            </Card>
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Recorded Purchase Tax (Unverified ITC)</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(gstReport.summary.inputPurchaseTaxPaise)}</div>
+            </Card>
+            <Card>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">TCS / TDS Deducted</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">
+                {formatInr(gstReport.summary.tcsPaise)} / {formatInr(gstReport.summary.tdsPaise)}
+              </div>
+            </Card>
+          </div>
+
+          <Card>
+            <h2 className="mb-3 text-[16px] font-semibold">HSN-Wise GST Summary</h2>
+            {gstReport.hsnSummary.length === 0 ? (
+              <EmptyState title="No HSN activity" description="Issued invoices and credit notes in this period appear here." />
+            ) : (
+              <DataTableWrapper label="HSN-Wise GST Summary">
+                <table className="w-full text-left">
+                  <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
+                    <tr>
+                      <TableHeadCell>HSN Code</TableHeadCell>
+                      <TableHeadCell numeric>Taxable</TableHeadCell>
+                      <TableHeadCell numeric>CGST</TableHeadCell>
+                      <TableHeadCell numeric>SGST</TableHeadCell>
+                      <TableHeadCell numeric>IGST</TableHeadCell>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {gstReport.hsnSummary.map((h) => (
+                      <tr key={h.hsnCode}>
+                        <TableCell mono>{h.hsnCode}</TableCell>
+                        <TableCell numeric mono>{formatInr(h.taxablePaise)}</TableCell>
+                        <TableCell numeric mono>{formatInr(h.cgstPaise)}</TableCell>
+                        <TableCell numeric mono>{formatInr(h.sgstPaise)}</TableCell>
+                        <TableCell numeric mono>{formatInr(h.igstPaise)}</TableCell>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </DataTableWrapper>
+            )}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}

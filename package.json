@@ -1,0 +1,36 @@
+{
+  "name": "sidomni",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "playwright test",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md,css}\"",
+    "db:generate": "pnpm --filter @sidomni/database db:generate",
+    "db:migrate": "pnpm --filter @sidomni/database db:migrate",
+    "db:rls:verify": "pnpm --filter @sidomni/database db:rls:verify",
+    "security:audit": "pnpm audit --audit-level=high",
+    "review:archive": "node scripts/create-review-archive.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.0",
+    "eslint": "10.17.0",
+    "prettier": "3.10.2",
+    "turbo": "2.11.14",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.57.0",
+    "vitest": "5.1.2"
+  }
+}

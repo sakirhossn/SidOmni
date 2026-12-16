@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sidomni-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sidomni_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-sidomni_local_pg_admin}
+    ports:
+      - "5432:5432"
+    volumes:
+      - sidomni_pgdata:/var/lib/postgresql/data
+      - ./postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sidomni_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sidomni_pgdata:
