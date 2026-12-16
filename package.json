@@ -20,6 +20,7 @@
     "db:migrate": "pnpm --filter @sidomni/database db:migrate",
     "db:rls:verify": "pnpm --filter @sidomni/database db:rls:verify",
     "security:audit": "pnpm audit --audit-level=high",
+    "ci:validate": "node scripts/validate-ci-workflow.mjs",
     "review:archive": "node scripts/create-review-archive.mjs"
   },
   "devDependencies": {
