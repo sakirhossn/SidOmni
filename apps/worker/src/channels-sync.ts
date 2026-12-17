@@ -38,40 +38,48 @@ export async function recoverAbandonedChannelSyncJobs(
           AND attempts >= max_attempts
           AND (
             (status = 'QUEUED' AND created_at < NOW() - INTERVAL '5 seconds')
-            OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '2 minutes')
+            OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '5 minutes')
           )
       `,
     );
 
-    // 2. Atomically claim undispatched outbox, due retry-scheduled, or stale PROCESSING jobs
+    // 2. Select undispatched outbox, stale dispatches, due retry-scheduled, or stale PROCESSING jobs
     const candidates = await runInTenantTransaction(prisma, org.id, (tx) =>
       tx.$queryRaw<Array<{ id: string }>>`
-        WITH picked AS (
-          SELECT id FROM public.channel_sync_jobs
-          WHERE organization_id = ${org.id}::uuid
-            AND attempts < max_attempts
-            AND (
-              (status = 'QUEUED' AND outbox_dispatched_at IS NULL AND (next_retry_at IS NULL OR next_retry_at <= NOW()) AND created_at < NOW() - INTERVAL '5 seconds')
-              OR (status = 'QUEUED' AND next_retry_at IS NOT NULL AND next_retry_at <= NOW() AND (outbox_dispatched_at IS NULL OR outbox_dispatched_at < next_retry_at))
-              OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '5 minutes')
-            )
-          ORDER BY created_at ASC
-          LIMIT 20
-          FOR UPDATE SKIP LOCKED
-        )
-        UPDATE public.channel_sync_jobs j
-        SET outbox_dispatched_at = NOW()
-        FROM picked
-        WHERE j.id = picked.id
-        RETURNING j.id
+        SELECT id FROM public.channel_sync_jobs
+        WHERE organization_id = ${org.id}::uuid
+          AND attempts < max_attempts
+          AND (
+            (status = 'QUEUED' AND (outbox_dispatched_at IS NULL OR outbox_dispatched_at < NOW() - INTERVAL '2 minutes') AND (next_retry_at IS NULL OR next_retry_at <= NOW()) AND created_at < NOW() - INTERVAL '5 seconds')
+            OR (status = 'QUEUED' AND next_retry_at IS NOT NULL AND next_retry_at <= NOW() AND (outbox_dispatched_at IS NULL OR outbox_dispatched_at < next_retry_at))
+            OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '5 minutes')
+          )
+        ORDER BY created_at ASC
+        LIMIT 20
+        FOR UPDATE SKIP LOCKED
       `,
     );
 
     for (const c of candidates) {
-      const sentId = await boss.send('channel.sync', { organizationId: org.id, jobId: c.id }, { singletonKey: c.id });
-      if (sentId) {
-        count++;
-        logStructured('info', 'Recovered channel sync job', { organizationId: org.id, jobId: c.id, workerId });
+      try {
+        const sentId = await boss.send('channel.sync', { organizationId: org.id, jobId: c.id }, { singletonKey: c.id });
+        if (sentId) {
+          await runInTenantTransaction(prisma, org.id, (tx) =>
+            tx.$executeRaw`
+              UPDATE public.channel_sync_jobs
+              SET outbox_dispatched_at = NOW()
+              WHERE id = ${c.id}::uuid AND organization_id = ${org.id}::uuid
+            `,
+          );
+          count++;
+          logStructured('info', 'Recovered channel sync job', { organizationId: org.id, jobId: c.id, workerId });
+        }
+      } catch (err) {
+        logStructured('warn', 'Channel sync outbox dispatch failed; leaving job eligible for retry', {
+          organizationId: org.id,
+          jobId: c.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
   }

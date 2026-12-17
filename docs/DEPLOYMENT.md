@@ -24,13 +24,12 @@
    - **Multi-Instance Rate Limiting:**
      - Authentication brute-force rate limiting (`public.auth_rate_limits` in `AuthController`) is **PostgreSQL-backed** and shared across all `apps/api` instances.
      - General API throttling (`ThrottlerGuard` in `AppModule`, `120 req/min` per IP) uses **in-memory** storage per `apps/api` process in v1.0. For horizontal scaling across multiple `apps/api` replicas, enforce global rate limits at the reverse proxy/WAF or run a single `apps/api` instance for the initial commercial launch.
-2. **Environment Variables (Never committed to Git):**
-   - `NODE_ENV=production`, `APP_ENV=production` (or `staging`)
-   - `COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS=https://app.sidomni.example`, `TRUST_PROXY_HOPS=1`
-   - `PRIVATE_STORAGE_DIR=/var/lib/sidomni/storage` (persistent mounted volume for `product-images/` and `exports/`)
-   - `DATABASE_URL` using least-privilege `sidomni_app` (`NOBYPASSRLS`) and `DIRECT_DATABASE_URL` using `sidomni_migrator` (only for migration jobs)
-   - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_USE_LEGACY_HS256=false`
-   - `CSRF_SECRET` (≥ 32 bytes random), `HEALTH_CHECK_TOKEN`, `ACTIVE_CREDENTIALS_KEY_VERSION=v1`, `CREDENTIALS_ENCRYPTION_KEY_V1` (stored in KMS/Vault; note that `packages/channel-adapters/src/security.ts` reads `CREDENTIALS_ENCRYPTION_KEY_${version.toUpperCase()}`)
+2. **Environment Variables & Service Separation (Never committed to Git):**
+   - Keep runtime configurations strictly separated across services so `DIRECT_DATABASE_URL` (`sidomni_migrator`) is **never** present in `api`, `worker`, or `web` containers:
+     - **Migration only (`.env.migrate.production` / `migrate` profile):** `DIRECT_DATABASE_URL` (`sidomni_migrator`) + `DATABASE_URL` (`sidomni_app`).
+     - **API (`.env.api.production`):** `NODE_ENV=production`, `APP_ENV=production`, `COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS=https://app.sidomni.example`, `TRUST_PROXY_HOPS=1`, `PRIVATE_STORAGE_DIR=/var/lib/sidomni/storage`, `DATABASE_URL` (`sidomni_app`, `NOBYPASSRLS`), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_USE_LEGACY_HS256=false`, `CSRF_SECRET` (≥ 32 bytes), `HEALTH_CHECK_TOKEN`, `ACTIVE_CREDENTIALS_KEY_VERSION=v1`, `CREDENTIALS_ENCRYPTION_KEY_V1`.
+     - **Worker (`.env.worker.production`):** `NODE_ENV=production`, `APP_ENV=production`, `PRIVATE_STORAGE_DIR=/var/lib/sidomni/storage`, `DATABASE_URL` (`sidomni_app`, `NOBYPASSRLS`), `ACTIVE_CREDENTIALS_KEY_VERSION=v1`, `CREDENTIALS_ENCRYPTION_KEY_V1`.
+     - **Web (`.env.web.production` + `web.build.args`):** `NODE_ENV=production`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (no database URLs or server secrets).
 3. **Authentication Hardening (Supabase Dashboard):**
    - Set **Confirm email = ON** and **Disable public self-signup** in production (use admin-provisioned invites or `OWNER_ONBOARDING_TOKEN` only when 0 organizations exist).
    - Enable TOTP MFA (`aal2`) for `ORG_OWNER`, `SUPER_ADMIN`, `FINANCE`, `OPS_MANAGER`, and sensitive permissions.

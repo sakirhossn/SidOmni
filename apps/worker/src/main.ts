@@ -14,7 +14,7 @@ import {
 import { PgBoss } from 'pg-boss';
 import { createHash, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
-import { DEFAULT_JOB_RETRY_OPTIONS } from './job-runner';
+import { DEFAULT_JOB_RETRY_OPTIONS, MAX_OUTBOX_ATTEMPTS, QUEUE_LEASE_SECONDS } from './job-runner';
 import {
   processChannelSyncJob,
   recoverAbandonedChannelSyncJobs,
@@ -319,10 +319,10 @@ export async function recoverAbandonedOutboxJobs(
             completed_at = NOW()
         WHERE organization_id = ${org.id}::uuid
           AND (
-            (status = 'QUEUED' AND outbox_dispatched_at IS NULL AND created_at < NOW() - INTERVAL '5 seconds')
-            OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '2 minutes')
+            (status = 'QUEUED' AND (outbox_dispatched_at IS NULL OR outbox_dispatched_at < NOW() - INTERVAL '2 minutes') AND created_at < NOW() - INTERVAL '5 seconds')
+            OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '5 minutes')
           )
-          AND outbox_attempts >= 5
+          AND outbox_attempts >= ${MAX_OUTBOX_ATTEMPTS}
         RETURNING id, created_by_user_id
       `;
       for (const job of exhausted) {
@@ -340,33 +340,26 @@ export async function recoverAbandonedOutboxJobs(
       }
     });
 
-    // 2. Atomically claim & mark eligible abandoned/undispatched jobs
+    // 2. Select eligible abandoned/undispatched jobs (mark outbox_dispatched_at only after boss.send succeeds)
     const candidates = await runInTenantTransaction(prisma, org.id, async (tx) => {
       return tx.$queryRaw<Array<{ id: string; created_by_user_id: string }>>`
-        WITH picked AS (
-          SELECT id
-          FROM public.import_jobs
-          WHERE organization_id = ${org.id}::uuid
-            AND (
-              (status = 'QUEUED' AND outbox_dispatched_at IS NULL AND created_at < NOW() - INTERVAL '5 seconds')
-              OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '2 minutes')
-            )
-            AND outbox_attempts < 5
-          ORDER BY created_at ASC
-          LIMIT 20
-          FOR UPDATE SKIP LOCKED
-        )
-        UPDATE public.import_jobs j
-        SET outbox_dispatched_at = NOW(), outbox_attempts = j.outbox_attempts + 1
-        FROM picked
-        WHERE j.id = picked.id
-        RETURNING j.id, j.created_by_user_id
+        SELECT id, created_by_user_id
+        FROM public.import_jobs
+        WHERE organization_id = ${org.id}::uuid
+          AND (
+            (status = 'QUEUED' AND (outbox_dispatched_at IS NULL OR outbox_dispatched_at < NOW() - INTERVAL '2 minutes') AND created_at < NOW() - INTERVAL '5 seconds')
+            OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '5 minutes')
+          )
+          AND outbox_attempts < ${MAX_OUTBOX_ATTEMPTS}
+        ORDER BY created_at ASC
+        LIMIT 20
+        FOR UPDATE SKIP LOCKED
       `;
     });
 
     for (const c of candidates) {
       try {
-        await boss.send(
+        const sentId = await boss.send(
           'import.execute',
           {
             organizationId: org.id,
@@ -375,21 +368,27 @@ export async function recoverAbandonedOutboxJobs(
           },
           { singletonKey: c.id },
         );
-        recovered++;
-        logStructured('info', 'Recovered abandoned/undispatched import job', {
+        if (sentId) {
+          await runInTenantTransaction(prisma, org.id, async (tx) => {
+            await tx.$executeRaw`
+              UPDATE public.import_jobs
+              SET outbox_dispatched_at = NOW(), outbox_attempts = outbox_attempts + 1
+              WHERE id = ${c.id}::uuid AND organization_id = ${org.id}::uuid
+            `;
+          });
+          recovered++;
+          logStructured('info', 'Recovered abandoned/undispatched import job', {
+            organizationId: org.id,
+            jobId: c.id,
+            workerId,
+          });
+        }
+      } catch (sendErr) {
+        logStructured('warn', 'Import outbox dispatch failed; leaving job eligible for retry', {
           organizationId: org.id,
           jobId: c.id,
-          workerId,
+          error: sendErr instanceof Error ? sendErr.message : String(sendErr),
         });
-      } catch (sendErr) {
-        await runInTenantTransaction(prisma, org.id, async (tx) => {
-          await tx.$executeRaw`
-            UPDATE public.import_jobs
-            SET outbox_dispatched_at = NULL
-            WHERE id = ${c.id}::uuid AND organization_id = ${org.id}::uuid
-          `;
-        }).catch(() => undefined);
-        throw sendErr;
       }
     }
   }
@@ -564,7 +563,7 @@ async function bootstrap(): Promise<void> {
 
   await boss.start();
   await boss.createQueue('import.execute', DEFAULT_JOB_RETRY_OPTIONS);
-  await boss.createQueue('channel.sync', { expireInSeconds: 300 });
+  await boss.createQueue('channel.sync', { expireInSeconds: QUEUE_LEASE_SECONDS });
   await boss.work<ImportWorkerPayload>('import.execute', { batchSize: 10 }, async (jobs) => {
     for (const job of jobs) {
       activeJobs++;

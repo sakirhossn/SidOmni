@@ -142,7 +142,7 @@ const optionalIdempotencySchema = z
   })
   .optional();
 
-const receiveReturnSchema = z
+export const receiveReturnSchema = z
   .object({
     idempotencyKey: z.string().trim().min(4).max(128).optional(),
     inspectionNotes: z.string().trim().max(1000).optional(),

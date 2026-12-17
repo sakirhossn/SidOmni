@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { assertIsolatedTestDatabase } from './assert-test-db.mjs';
 
 const require = createRequire(import.meta.url);
 const { Client } = require(path.resolve('packages/database/node_modules/pg'));
@@ -20,8 +21,7 @@ function loadEnvLocal() {
 
 async function main() {
   loadEnvLocal();
-  const adminUrl = process.env.DIRECT_DATABASE_URL ?? process.env.DATABASE_URL;
-  assert.ok(adminUrl, 'DATABASE_URL must be set');
+  const adminUrl = assertIsolatedTestDatabase('verify-phase06_1');
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
 

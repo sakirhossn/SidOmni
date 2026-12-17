@@ -1,0 +1,42 @@
+# Git & IDE
+.git/
+.github/
+.vscode/
+.idea/
+.agents/
+
+# Dependencies & Build Caches
+node_modules/
+**/node_modules/
+.pnpm-store/
+.turbo/
+**/.next/
+**/dist/
+**/build/
+**/out/
+*.tsbuildinfo
+
+# Secrets & Environment Files (NEVER bake into Docker images)
+.env
+.env.*
+!.env.example
+
+# Private Storage, Backups, Customer Data & Archives
+.storage/
+uploads/
+backups/
+*.dump
+*.bak
+*.sql.gz
+*.zip
+
+# Test Artifacts & Logs
+coverage/
+playwright-report/
+test-results/
+blob-report/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db

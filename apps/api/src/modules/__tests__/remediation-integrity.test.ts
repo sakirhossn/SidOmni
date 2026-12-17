@@ -6,31 +6,28 @@ import {
   normalizeMeeshoOrderRow,
   validateSafeChannelUrl,
 } from '@sidomni/channel-adapters';
-import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { describe, expect, it, vi } from 'vitest';
+import type { AuthContext } from '../../security/auth.guard';
+import type { PrismaService } from '../../prisma/prisma.service';
+import type { LocationsService } from '../locations/locations.service';
+import { InventoryService } from '../inventory/inventory.service';
+import { receiveReturnSchema } from '../orders/orders.controller';
 
-const receiveReturnSchema = z
-  .object({
-    idempotencyKey: z.string().trim().min(4).max(128).optional(),
-    inspectionNotes: z.string().trim().max(1000).optional(),
-    items: z
-      .array(
-        z.object({
-          returnItemId: z.uuid(),
-          restockQty: z.number().int().min(0).max(100_000),
-          damagedQty: z.number().int().min(0).max(100_000),
-          rejectedQty: z.number().int().min(0).max(100_000),
-          condition: z.enum(['GOOD', 'DAMAGED', 'REJECTED']).optional(),
-        }),
-      )
-      .min(1)
-      .max(200)
-      .optional(),
-  })
-  .optional();
+const TEST_AUTH: AuthContext = {
+  userId: '11111111-1111-4111-8111-111111111111',
+  email: 'ops@sidomni.test',
+  organizationId: '22222222-2222-4222-8222-222222222222',
+  role: 'ORG_OWNER',
+  permissions: [],
+  providerSessionId: 'prov-1',
+  accessToken: 'tok-1',
+  aal: 'aal2',
+  sessionId: 'sess-1',
+  stepUpVerifiedAt: new Date(),
+};
 
 describe('Final Remediation — Security & Data Integrity Regression Tests', () => {
-  it('rejects negative or fractional quantities in return inspection payload', () => {
+  it('rejects negative or fractional quantities via production receiveReturnSchema', () => {
     const negResult = receiveReturnSchema.safeParse({
       items: [
         {
@@ -171,15 +168,105 @@ describe('Final Remediation — Security & Data Integrity Regression Tests', () 
     expect(bad.valid).toBe(false);
   });
 
-  it('keeps inventory_movements reversal cost delta consistent with clamped balance totalValuePaise', () => {
-    const prevTotalValue = 1000n;
-    const rawCostDelta = -1200n; // e.g., rounding drift from prior issues
-    const newPhysical: number = 1;
-    const unclamped = prevTotalValue + rawCostDelta;
-    const newTotalValue = newPhysical === 0 || unclamped < 0n ? 0n : unclamped;
-    const actualRevCostDelta = newTotalValue - prevTotalValue;
+  it('InventoryService.reverseMovement keeps inventory_movements totalCostPaise consistent with clamped balance totalValuePaise', async () => {
+    const movementId = '33333333-3333-4333-8333-333333333333';
+    const variantId = '44444444-4444-4444-8444-444444444444';
+    const locationId = '55555555-5555-4555-8555-555555555555';
 
-    expect(newTotalValue).toBe(0n);
-    expect(prevTotalValue + actualRevCostDelta).toBe(newTotalValue);
+    const balanceUpdate = vi.fn(() => Promise.resolve({}));
+    const movementCreate = vi.fn((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({
+        id: '66666666-6666-4666-8666-666666666666',
+        ...args.data,
+      }),
+    );
+
+    let queryCount = 0;
+    const mockTx = {
+      inventoryMovement: {
+        findFirst: vi.fn(() => Promise.resolve(null)),
+        findUnique: vi.fn(() => Promise.resolve(null)),
+        create: movementCreate,
+      },
+      inventoryBalance: {
+        update: balanceUpdate,
+      },
+      auditLog: {
+        create: vi.fn(() => Promise.resolve({})),
+      },
+      $executeRaw: vi.fn(() => Promise.resolve(1)),
+      $queryRaw: vi.fn(() => {
+        queryCount++;
+        if (queryCount === 1) {
+          // Original movement being reversed (quantity_delta = +1, total_cost_paise = +1200n)
+          return Promise.resolve([
+            {
+              id: movementId,
+              organization_id: TEST_AUTH.organizationId,
+              variant_id: variantId,
+              location_id: locationId,
+              bin_id: null,
+              related_location_id: null,
+              movement_type: 'STOCK_RECEIPT',
+              quantity_delta: 1,
+              reserved_delta: 0,
+              damaged_delta: 0,
+              in_transit_delta: 0,
+              unit_cost_exact: '1200.000000',
+              unit_cost_paise: 1200n,
+              total_cost_paise: 1200n,
+              reversed_movement_id: null,
+            },
+          ]);
+        }
+        // Locked balance before reversal: physical_qty = 2, total_value_paise = 1000n
+        return Promise.resolve([
+          {
+            id: 'bal-1',
+            physical_qty: 2,
+            reserved_qty: 0,
+            damaged_qty: 0,
+            in_transit_qty: 0,
+            total_value_paise: 1000n,
+            avg_cost_paise: 500n,
+          },
+        ]);
+      }),
+    };
+
+    const mockPrisma = {
+      runInTenant: vi.fn(
+        (_orgId: string, fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx),
+      ),
+    } as unknown as PrismaService;
+
+    const mockLocations = {
+      assertLocationAccess: vi.fn(() => Promise.resolve(undefined)),
+    } as unknown as LocationsService;
+
+    const service = new InventoryService(mockPrisma, mockLocations);
+    await service.reverseMovement(
+      TEST_AUTH,
+      movementId,
+      {
+        reason: 'Clamped reversal test',
+        idempotencyKey: 'rev-clamp-1',
+      },
+      'corr-rev-clamp',
+    );
+
+    expect(balanceUpdate).toHaveBeenCalledTimes(1);
+    const balArgs = (balanceUpdate.mock.calls[0] as unknown[])[0] as {
+      data: { physicalQty: number; totalValuePaise: bigint };
+    };
+    expect(balArgs.data.physicalQty).toBe(1);
+    expect(balArgs.data.totalValuePaise).toBe(0n);
+
+    expect(movementCreate).toHaveBeenCalledTimes(1);
+    const movArgs = (movementCreate.mock.calls[0] as unknown[])[0] as {
+      data: { totalCostPaise: bigint };
+    };
+    // 1000n + (-1000n) === 0n (no ledger divergence)
+    expect(movArgs.data.totalCostPaise).toBe(-1000n);
   });
 });

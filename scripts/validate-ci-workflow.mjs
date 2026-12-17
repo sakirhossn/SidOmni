@@ -64,6 +64,8 @@ export function validateCiWorkflow(workflowPath = DEFAULT_CI_PATH) {
     'trivy',
     'osv-scanner',
     'postgres-rls-verification',
+    'e2e-accessibility',
+    'docker-smoke-test',
   ];
   for (const job of requiredJobs) {
     if (!jobBlocks.has(job)) {
@@ -131,6 +133,18 @@ export function validateCiWorkflow(workflowPath = DEFAULT_CI_PATH) {
   }
   if (!/upload-sarif:\s*false\b/.test(osvText)) {
     errors.push('osv-scanner job must preserve upload-sarif: false.');
+  }
+
+  // 7. E2E job must run the full browser suite (`pnpm test:e2e`), not a single-file subset
+  const e2eText = (jobBlocks.get('e2e-accessibility') ?? []).join('\n');
+  if (!/pnpm test:e2e\b/.test(e2eText)) {
+    errors.push('e2e-accessibility job must run the full browser suite (pnpm test:e2e).');
+  }
+
+  // 8. Docker smoke-test job must build production Dockerfile and verify health/PDF/storage
+  const dockerText = (jobBlocks.get('docker-smoke-test') ?? []).join('\n');
+  if (!/infrastructure\/Dockerfile/.test(dockerText) || !/renderSanitizedHtmlToPdf/.test(dockerText)) {
+    errors.push('docker-smoke-test job must build infrastructure/Dockerfile and verify container PDF generation.');
   }
 
   if (errors.length > 0) {

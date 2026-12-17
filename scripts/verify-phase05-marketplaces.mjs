@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { assertIsolatedTestDatabase } from './assert-test-db.mjs';
 
 const require = createRequire(import.meta.url);
 const { Client } = require(path.resolve('packages/database/node_modules/pg'));
@@ -21,6 +22,7 @@ function loadEnvLocal() {
   if (!process.env.CREDENTIALS_ENCRYPTION_KEY_V1) {
     process.env.CREDENTIALS_ENCRYPTION_KEY_V1 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
   }
+  assertIsolatedTestDatabase('verify-phase05-marketplaces');
 }
 
 async function startMockMarketplaces(skus) {

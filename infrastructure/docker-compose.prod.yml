@@ -28,16 +28,11 @@ services:
     build:
       context: ..
       dockerfile: infrastructure/Dockerfile
-      args:
-        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
     container_name: sidomni-api
     restart: unless-stopped
     command: ["node", "apps/api/dist/main.js"]
     env_file:
-      - ${SIDOMNI_ENV_FILE:-../.env.production}
+      - ${SIDOMNI_API_ENV_FILE:-../.env.api.production}
     environment:
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       PRIVATE_STORAGE_DIR: /var/lib/sidomni/storage
@@ -59,7 +54,7 @@ services:
     restart: unless-stopped
     command: ["node", "apps/worker/dist/main.js"]
     env_file:
-      - ${SIDOMNI_ENV_FILE:-../.env.production}
+      - ${SIDOMNI_WORKER_ENV_FILE:-../.env.worker.production}
     environment:
       PRIVATE_STORAGE_DIR: /var/lib/sidomni/storage
     volumes:
@@ -88,7 +83,7 @@ services:
     restart: unless-stopped
     command: ["pnpm", "--filter", "@sidomni/web", "start"]
     env_file:
-      - ${SIDOMNI_ENV_FILE:-../.env.production}
+      - ${SIDOMNI_WEB_ENV_FILE:-../.env.web.production}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login >/dev/null || exit 1"]
       interval: 15s
@@ -97,6 +92,19 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    networks:
+      - sidomni_internal
+
+  migrate:
+    profiles: ["migrate"]
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+    container_name: sidomni-migrate
+    restart: "no"
+    command: ["pnpm", "db:migrate"]
+    env_file:
+      - ${SIDOMNI_MIGRATE_ENV_FILE:-../.env.migrate.production}
     networks:
       - sidomni_internal
 

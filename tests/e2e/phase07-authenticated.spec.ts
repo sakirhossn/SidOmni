@@ -3,6 +3,7 @@ import { expect, test, type BrowserContext } from '@playwright/test';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { assertIsolatedTestDbUrl } from './e2e-db-guard';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { Client } = require(path.resolve('packages/database/node_modules/pg')) as {
@@ -66,8 +67,11 @@ test.describe.serial('SidOmni Phase 07 Authenticated Returns, Finance & Analytic
   let ownerToken = '';
 
   test.beforeAll(async () => {
-    if (!dbUrl || !jwtSecret || !supabaseUrl) return;
-    const migrator = new Client({ connectionString: dbUrl });
+    const verifiedDbUrl = assertIsolatedTestDbUrl(dbUrl, 'phase07-authenticated');
+    if (!jwtSecret || !supabaseUrl) {
+      throw new Error('[phase07-authenticated] Refusing to run: SUPABASE_JWT_SECRET and SUPABASE_URL must be configured.');
+    }
+    const migrator = new Client({ connectionString: verifiedDbUrl });
     await migrator.connect();
     try {
       await migrator.query(`INSERT INTO public.organizations (id, name, slug) VALUES ($1, $2, $3)`, [
