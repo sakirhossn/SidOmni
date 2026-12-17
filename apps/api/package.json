@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "tsx watch src/main.ts",
+    "dev": "tsc && node --watch dist/main.js",
     "build": "tsc",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",

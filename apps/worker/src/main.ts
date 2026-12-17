@@ -3,6 +3,7 @@ import {
   createPrismaClient,
   executeImportRowInTx,
   executeStockMutationInTx,
+  loadLocalDevEnv,
   runInTenantTransaction,
 } from '@sidomni/database';
 import {
@@ -541,6 +542,7 @@ export async function releaseExpiredOrderReservations(
 }
 
 async function bootstrap(): Promise<void> {
+  loadLocalDevEnv(__dirname);
   const env = validateServerEnv(process.env);
   const prisma = createPrismaClient(env.DATABASE_URL);
   await prisma.$connect();

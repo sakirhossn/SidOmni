@@ -3,12 +3,14 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { loadLocalDevEnv } from '@sidomni/database';
 import { validateServerEnv } from '@sidomni/shared';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 async function bootstrap(): Promise<void> {
+  loadLocalDevEnv(__dirname);
   const env = validateServerEnv(process.env);
   // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- NestApplicationOptions extends NestApplicationContextOptions class in @nestjs/common
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

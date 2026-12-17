@@ -143,6 +143,8 @@ Executed `node scripts/seed-uat.mjs` against the isolated local PostgreSQL (`sid
 ## 10. Local Application Access & Non-Technical Owner Testing Guide
 
 ### Starting the Local UAT Environment (PostgreSQL, API, Web & Worker)
+> **Local Startup Fix Verified:** `packages/database/src/env.ts` (`loadLocalDevEnv`) now loads the monorepo root `.env.local` automatically in local development for `@sidomni/api` and `@sidomni/worker` (strictly a no-op in `production` and `ci`, and never overwrites explicit shell environment variables). `apps/api/package.json` `"dev"` uses `tsc && node --watch dist/main.js` so NestJS `emitDecoratorMetadata` is preserved.
+
 1. Confirm the Windows service `postgresql-x64-19` is **Running**.
 2. Seed the UAT dataset and bind your Supabase Auth user UUID (found in **Supabase Dashboard → Authentication → Users**) as `ORG_OWNER` of `BharatCraft Retail Pvt Ltd`:
    ```powershell
@@ -151,7 +153,7 @@ Executed `node scripts/seed-uat.mjs` against the isolated local PostgreSQL (`sid
    node scripts/seed-uat.mjs
    ```
    *(Do not commit or share passwords or JWTs; sign in only via the `/login` UI using your Supabase Auth credentials and TOTP MFA.)*
-3. Start API, Web, and Worker together using the existing workspace script (or in 3 separate terminals):
+3. Start API, Web, and Worker together from the repository root:
    ```powershell
    pnpm dev
    ```
