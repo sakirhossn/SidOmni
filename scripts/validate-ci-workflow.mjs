@@ -135,16 +135,50 @@ export function validateCiWorkflow(workflowPath = DEFAULT_CI_PATH) {
     errors.push('osv-scanner job must preserve upload-sarif: false.');
   }
 
-  // 7. E2E job must run the full browser suite (`pnpm test:e2e`), not a single-file subset
+  // 7. E2E job must run the full browser suite (`pnpm test:e2e`), use APP_ENV: ci, and check live/ready health
   const e2eText = (jobBlocks.get('e2e-accessibility') ?? []).join('\n');
   if (!/pnpm test:e2e\b/.test(e2eText)) {
     errors.push('e2e-accessibility job must run the full browser suite (pnpm test:e2e).');
   }
+  if (!/APP_ENV:\s*ci\b/.test(e2eText)) {
+    errors.push('e2e-accessibility job must set APP_ENV: ci (matching packages/shared/src/env.ts).');
+  }
+  if (!/\/api\/v1\/health\/live/.test(e2eText) || !/\/api\/v1\/health\/ready/.test(e2eText)) {
+    errors.push('e2e-accessibility job must verify both /api/v1/health/live and /api/v1/health/ready.');
+  }
 
-  // 8. Docker smoke-test job must build production Dockerfile and verify health/PDF/storage
+  // 8. Docker smoke-test job must build production Dockerfile and verify health/non-root/heartbeat/PDF/storage
   const dockerText = (jobBlocks.get('docker-smoke-test') ?? []).join('\n');
   if (!/infrastructure\/Dockerfile/.test(dockerText) || !/renderSanitizedHtmlToPdf/.test(dockerText)) {
     errors.push('docker-smoke-test job must build infrastructure/Dockerfile and verify container PDF generation.');
+  }
+  if (!/COOKIE_SECURE=true/.test(dockerText) || !/CORS_ALLOWED_ORIGINS=https:\/\//.test(dockerText)) {
+    errors.push('docker-smoke-test job must enforce COOKIE_SECURE=true and HTTPS CORS_ALLOWED_ORIGINS.');
+  }
+  if (!/worker_heartbeats/.test(dockerText) || !/id -u/.test(dockerText)) {
+    errors.push('docker-smoke-test job must verify worker_heartbeats and non-root container execution.');
+  }
+
+  // 9. Validate APP_ENV and PORT_API alignment against packages/shared/src/env.ts across CI & env templates
+  const allowedAppEnvs = new Set(['local', 'ci', 'staging', 'production']);
+  for (let i = 0; i < lines.length; i++) {
+    const appEnvMatch = lines[i].match(/\bAPP_ENV[:=]\s*['"]?([a-zA-Z0-9_-]+)['"]?/);
+    if (appEnvMatch && !allowedAppEnvs.has(appEnvMatch[1])) {
+      errors.push(`Line ${i + 1}: Invalid APP_ENV '${appEnvMatch[1]}'; expected one of ${Array.from(allowedAppEnvs).join(', ')}.`);
+    }
+    if (/^\s*PORT:\s*\d+/.test(lines[i])) {
+      errors.push(`Line ${i + 1}: Use PORT_API instead of PORT (matching packages/shared/src/env.ts).`);
+    }
+  }
+  for (const templateRel of ['.env.example', 'infrastructure/.env.staging.example']) {
+    const templatePath = path.resolve(__dirname, '..', templateRel);
+    if (fs.existsSync(templatePath)) {
+      const tRaw = fs.readFileSync(templatePath, 'utf8');
+      const m = tRaw.match(/^APP_ENV=([^\r\n#]+)/m);
+      if (!m || !allowedAppEnvs.has(m[1].trim())) {
+        errors.push(`${templateRel}: APP_ENV must be one of ${Array.from(allowedAppEnvs).join(', ')}.`);
+      }
+    }
   }
 
   if (errors.length > 0) {

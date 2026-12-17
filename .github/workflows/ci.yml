@@ -215,8 +215,8 @@ jobs:
       - name: Start API & Run Full Playwright E2E Suite
         env:
           NODE_ENV: test
-          APP_ENV: test
-          PORT: 3001
+          APP_ENV: ci
+          PORT_API: 3001
           DATABASE_URL: postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public
           DIRECT_DATABASE_URL: postgresql://sidomni_migrator:CHANGE_ME_MIGRATOR_PASSWORD@localhost:5432/sidomni_dev?schema=public
           SUPABASE_URL: https://synthetic.supabase.co
@@ -230,18 +230,41 @@ jobs:
           CORS_ALLOWED_ORIGINS: http://localhost:3000
           COOKIE_SECURE: 'false'
         run: |
-          node apps/api/dist/main.js &
+          set -euo pipefail
+          API_LOG="/tmp/sidomni-e2e-api.log"
+          cleanup() {
+            if [ -n "${API_PID:-}" ]; then
+              kill "$API_PID" 2>/dev/null || true
+              wait "$API_PID" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+          node apps/api/dist/main.js > "$API_LOG" 2>&1 &
           API_PID=$!
+          READY=0
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:3001/api/v1/health/live >/dev/null; then
+            if ! kill -0 "$API_PID" 2>/dev/null; then
+              echo "ERROR: API process exited prematurely during E2E startup:"
+              cat "$API_LOG"
+              exit 1
+            fi
+            if curl -sf http://127.0.0.1:3001/api/v1/health/live >/dev/null && \
+               curl -sf -H "X-Health-Token: ${HEALTH_CHECK_TOKEN}" http://127.0.0.1:3001/api/v1/health/ready >/dev/null; then
+              READY=1
               break
             fi
             sleep 1
           done
-          pnpm test:e2e
-          STATUS=$?
-          kill $API_PID || true
-          exit $STATUS
+          if [ "$READY" -ne 1 ]; then
+            echo "ERROR: API failed liveness/readiness check within 30s:"
+            cat "$API_LOG"
+            exit 1
+          fi
+          if ! pnpm test:e2e; then
+            echo "ERROR: Playwright E2E failed. API log:"
+            tail -n 100 "$API_LOG"
+            exit 1
+          fi
 
   docker-smoke-test:
     name: Production Container Build & Smoke Test
@@ -264,52 +287,79 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Build Production Image with Synthetic Public Args
-        run: |
-          docker build -f infrastructure/Dockerfile \
-            --build-arg NEXT_PUBLIC_APP_URL=http://localhost:3000 \
-            --build-arg NEXT_PUBLIC_API_URL=http://localhost:3001 \
-            --build-arg NEXT_PUBLIC_SUPABASE_URL=https://synthetic.supabase.co \
-            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-anon-key-for-ci \
-            -t sidomni-prod-smoke:ci .
-      - name: Verify Image Contains No .env Files
-        run: |
-          docker run --rm sidomni-prod-smoke:ci sh -c 'test ! -f .env && test ! -f .env.local && test ! -f .env.production'
-      - name: Bootstrap Roles & Run Migration Container
-        env:
-          PGPASSWORD: ci_postgres_password
-        run: |
-          psql -h localhost -U postgres -d sidomni_dev -f infrastructure/postgres/init-roles.sql
-          docker run --rm --network host \
-            -e DIRECT_DATABASE_URL=postgresql://sidomni_migrator:CHANGE_ME_MIGRATOR_PASSWORD@localhost:5432/sidomni_dev?schema=public \
-            -e DATABASE_URL=postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public \
-            sidomni-prod-smoke:ci pnpm db:migrate
       - name: Generate Ephemeral CI Secrets
         run: |
           CSRF_SEC=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
           HEALTH_TOK=$(node -e "console.log(require('node:crypto').randomBytes(24).toString('hex'))")
           ENC_KEY=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          APP_DB_PASS=$(node -e "console.log(require('node:crypto').randomBytes(16).toString('hex'))")
+          MIG_DB_PASS=$(node -e "console.log(require('node:crypto').randomBytes(16).toString('hex'))")
           echo "::add-mask::$CSRF_SEC"
           echo "::add-mask::$HEALTH_TOK"
           echo "::add-mask::$ENC_KEY"
+          echo "::add-mask::$APP_DB_PASS"
+          echo "::add-mask::$MIG_DB_PASS"
           {
             echo "CI_CSRF_SECRET=$CSRF_SEC"
             echo "CI_HEALTH_TOKEN=$HEALTH_TOK"
             echo "CI_CRED_KEY_V1=$ENC_KEY"
+            echo "CI_APP_DB_PASS=$APP_DB_PASS"
+            echo "CI_MIGRATOR_DB_PASS=$MIG_DB_PASS"
           } >> "$GITHUB_ENV"
+      - name: Build Production Image with Synthetic Public Args
+        run: |
+          docker build -f infrastructure/Dockerfile \
+            --build-arg NEXT_PUBLIC_APP_URL=https://smoke.sidomni.test \
+            --build-arg NEXT_PUBLIC_API_URL=https://smoke.sidomni.test \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL=https://synthetic.supabase.co \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-anon-key-for-ci \
+            -t sidomni-prod-smoke:ci .
+      - name: Verify Image Contains No .env Files & Runs Non-Root
+        run: |
+          docker run --rm sidomni-prod-smoke:ci sh -c 'test ! -f .env && test ! -f .env.local && test ! -f .env.production && test "$(id -u)" != "0"'
+      - name: Bootstrap Roles & Run Migration Container
+        env:
+          PGPASSWORD: ci_postgres_password
+          CI_APP_DB_PASS: ${{ env.CI_APP_DB_PASS }}
+          CI_MIGRATOR_DB_PASS: ${{ env.CI_MIGRATOR_DB_PASS }}
+        run: |
+          psql -h localhost -U postgres -d sidomni_dev -f infrastructure/postgres/init-roles.sql
+          psql -h localhost -U postgres -d sidomni_dev -c "ALTER ROLE sidomni_app WITH PASSWORD '${CI_APP_DB_PASS}'; ALTER ROLE sidomni_migrator WITH PASSWORD '${CI_MIGRATOR_DB_PASS}';"
+          docker run --rm --network host \
+            -e DIRECT_DATABASE_URL="postgresql://sidomni_migrator:${CI_MIGRATOR_DB_PASS}@localhost:5432/sidomni_dev?schema=public" \
+            -e DATABASE_URL="postgresql://sidomni_app:${CI_APP_DB_PASS}@localhost:5432/sidomni_dev?schema=public" \
+            sidomni-prod-smoke:ci pnpm db:migrate
       - name: Start API, Worker & Web Containers and Smoke Test
         env:
+          PGPASSWORD: ci_postgres_password
           CI_CSRF_SECRET: ${{ env.CI_CSRF_SECRET }}
           CI_HEALTH_TOKEN: ${{ env.CI_HEALTH_TOKEN }}
           CI_CRED_KEY_V1: ${{ env.CI_CRED_KEY_V1 }}
+          CI_APP_DB_PASS: ${{ env.CI_APP_DB_PASS }}
         run: |
+          set -euo pipefail
+          SMOKE_OK=0
+          cleanup() {
+            if [ "$SMOKE_OK" -ne 1 ]; then
+              echo "=== CONTAINER DIAGNOSTICS ==="
+              for c in sidomni-smoke-api sidomni-smoke-worker sidomni-smoke-web; do
+                echo "--- $c status ---"
+                docker inspect -f 'running={{.State.Running}} exit={{.State.ExitCode}} err={{.State.Error}}' "$c" 2>/dev/null || true
+                echo "--- $c logs ---"
+                docker logs --tail 80 "$c" 2>&1 || true
+              done
+            fi
+            docker rm -f sidomni-smoke-api sidomni-smoke-worker sidomni-smoke-web 2>/dev/null || true
+            docker volume rm sidomni_smoke_storage 2>/dev/null || true
+          }
+          trap cleanup EXIT
           docker volume create sidomni_smoke_storage
           docker run -d --name sidomni-smoke-api --network host \
             -v sidomni_smoke_storage:/var/lib/sidomni/storage \
-            -e NODE_ENV=production -e APP_ENV=staging -e PORT=3001 \
-            -e TRUST_PROXY_HOPS=1 -e COOKIE_SECURE=false \
+            -e NODE_ENV=production -e APP_ENV=staging -e PORT_API=3001 \
+            -e TRUST_PROXY_HOPS=1 -e COOKIE_SECURE=true \
             -e PRIVATE_STORAGE_DIR=/var/lib/sidomni/storage \
-            -e DATABASE_URL=postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public \
+            -e DATABASE_URL="postgresql://sidomni_app:${CI_APP_DB_PASS}@localhost:5432/sidomni_dev?schema=public" \
             -e SUPABASE_URL=https://synthetic.supabase.co \
             -e SUPABASE_ANON_KEY=synthetic-anon-key-for-ci \
             -e SUPABASE_JWKS_URL=https://synthetic.supabase.co/auth/v1/.well-known/jwks.json \
@@ -318,30 +368,53 @@ jobs:
             -e HEALTH_CHECK_TOKEN="${CI_HEALTH_TOKEN}" \
             -e ACTIVE_CREDENTIALS_KEY_VERSION=v1 \
             -e CREDENTIALS_ENCRYPTION_KEY_V1="${CI_CRED_KEY_V1}" \
-            -e CORS_ALLOWED_ORIGINS=http://localhost:3000 \
+            -e CORS_ALLOWED_ORIGINS=https://smoke.sidomni.test \
             sidomni-prod-smoke:ci node apps/api/dist/main.js
           docker run -d --name sidomni-smoke-worker --network host \
             -v sidomni_smoke_storage:/var/lib/sidomni/storage \
-            -e NODE_ENV=production -e APP_ENV=staging \
+            -e NODE_ENV=production -e APP_ENV=staging -e PORT_API=3001 \
+            -e TRUST_PROXY_HOPS=1 -e COOKIE_SECURE=true \
             -e PRIVATE_STORAGE_DIR=/var/lib/sidomni/storage \
-            -e DATABASE_URL=postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public \
+            -e DATABASE_URL="postgresql://sidomni_app:${CI_APP_DB_PASS}@localhost:5432/sidomni_dev?schema=public" \
+            -e SUPABASE_URL=https://synthetic.supabase.co \
+            -e SUPABASE_ANON_KEY=synthetic-anon-key-for-ci \
+            -e SUPABASE_JWKS_URL=https://synthetic.supabase.co/auth/v1/.well-known/jwks.json \
+            -e SUPABASE_USE_LEGACY_HS256=false \
+            -e CSRF_SECRET="${CI_CSRF_SECRET}" \
+            -e HEALTH_CHECK_TOKEN="${CI_HEALTH_TOKEN}" \
             -e ACTIVE_CREDENTIALS_KEY_VERSION=v1 \
             -e CREDENTIALS_ENCRYPTION_KEY_V1="${CI_CRED_KEY_V1}" \
+            -e CORS_ALLOWED_ORIGINS=https://smoke.sidomni.test \
             sidomni-prod-smoke:ci node apps/worker/dist/main.js
           docker run -d --name sidomni-smoke-web --network host \
             -e NODE_ENV=production \
             sidomni-prod-smoke:ci pnpm --filter @sidomni/web start
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:3001/api/v1/health/live >/dev/null && curl -sf http://127.0.0.1:3000/login >/dev/null; then
+          READY=0
+          for i in $(seq 1 45); do
+            for c in sidomni-smoke-api sidomni-smoke-worker sidomni-smoke-web; do
+              if [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null || echo false)" != "true" ]; then
+                echo "ERROR: Container $c is not running"
+                exit 1
+              fi
+            done
+            if curl -sf http://127.0.0.1:3001/api/v1/health/live >/dev/null && \
+               curl -sf -H "X-Health-Token: ${CI_HEALTH_TOKEN}" http://127.0.0.1:3001/api/v1/health/ready >/dev/null && \
+               curl -sf http://127.0.0.1:3000/login >/dev/null; then
+              READY=1
               break
             fi
             sleep 1
           done
+          if [ "$READY" -ne 1 ]; then
+            echo "ERROR: Smoke containers failed readiness within 45s"
+            exit 1
+          fi
           curl -sf http://127.0.0.1:3001/api/v1/health/live
           curl -sf -H "X-Health-Token: ${CI_HEALTH_TOKEN}" http://127.0.0.1:3001/api/v1/health/ready
           curl -sf http://127.0.0.1:3000/onboarding >/dev/null
+          psql -h localhost -U postgres -d sidomni_dev -tAc "SELECT status FROM public.worker_heartbeats LIMIT 1" | grep -q HEALTHY
           docker exec sidomni-smoke-api node -e "const { renderSanitizedHtmlToPdf } = require('./apps/api/dist/modules/orders/orders-pdf.js'); renderSanitizedHtmlToPdf('<html><body><h1>Smoke PDF</h1></body></html>').then(b => { if (!b.subarray(0,5).toString().startsWith('%PDF-')) process.exit(1); console.log('CONTAINER_PDF_BYTES=' + b.length); })"
           docker exec sidomni-smoke-api sh -c "echo persist-ok > /var/lib/sidomni/storage/smoke.txt"
           docker rm -f sidomni-smoke-api sidomni-smoke-worker sidomni-smoke-web
           docker run --rm -v sidomni_smoke_storage:/var/lib/sidomni/storage sidomni-prod-smoke:ci cat /var/lib/sidomni/storage/smoke.txt | grep -q persist-ok
-          docker volume rm sidomni_smoke_storage
+          SMOKE_OK=1
