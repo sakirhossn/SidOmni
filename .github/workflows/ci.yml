@@ -119,7 +119,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d sidomni_dev"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -164,7 +164,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d sidomni_dev"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -194,6 +194,22 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://synthetic.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-anon-key-for-ci
         run: pnpm build
+      - name: Generate Ephemeral CI Secrets
+        run: |
+          JWT_SEC=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          CSRF_SEC=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          HEALTH_TOK=$(node -e "console.log(require('node:crypto').randomBytes(24).toString('hex'))")
+          ENC_KEY=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          echo "::add-mask::$JWT_SEC"
+          echo "::add-mask::$CSRF_SEC"
+          echo "::add-mask::$HEALTH_TOK"
+          echo "::add-mask::$ENC_KEY"
+          {
+            echo "CI_JWT_SECRET=$JWT_SEC"
+            echo "CI_CSRF_SECRET=$CSRF_SEC"
+            echo "CI_HEALTH_TOKEN=$HEALTH_TOK"
+            echo "CI_CRED_KEY_V1=$ENC_KEY"
+          } >> "$GITHUB_ENV"
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Start API & Run Full Playwright E2E Suite
@@ -205,12 +221,12 @@ jobs:
           DIRECT_DATABASE_URL: postgresql://sidomni_migrator:CHANGE_ME_MIGRATOR_PASSWORD@localhost:5432/sidomni_dev?schema=public
           SUPABASE_URL: https://synthetic.supabase.co
           SUPABASE_ANON_KEY: synthetic-anon-key-for-ci
-          SUPABASE_JWT_SECRET: synthetic-ci-jwt-secret-must-be-at-least-32-chars
+          SUPABASE_JWT_SECRET: ${{ env.CI_JWT_SECRET }}
           SUPABASE_USE_LEGACY_HS256: 'true'
-          CSRF_SECRET: synthetic-ci-csrf-secret-must-be-at-least-32-chars
-          HEALTH_CHECK_TOKEN: synthetic-ci-health-token-at-least-16-chars
+          CSRF_SECRET: ${{ env.CI_CSRF_SECRET }}
+          HEALTH_CHECK_TOKEN: ${{ env.CI_HEALTH_TOKEN }}
           ACTIVE_CREDENTIALS_KEY_VERSION: v1
-          CREDENTIALS_ENCRYPTION_KEY_V1: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+          CREDENTIALS_ENCRYPTION_KEY_V1: ${{ env.CI_CRED_KEY_V1 }}
           CORS_ALLOWED_ORIGINS: http://localhost:3000
           COOKIE_SECURE: 'false'
         run: |
@@ -242,7 +258,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d sidomni_dev"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -268,7 +284,24 @@ jobs:
             -e DIRECT_DATABASE_URL=postgresql://sidomni_migrator:CHANGE_ME_MIGRATOR_PASSWORD@localhost:5432/sidomni_dev?schema=public \
             -e DATABASE_URL=postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public \
             sidomni-prod-smoke:ci pnpm db:migrate
+      - name: Generate Ephemeral CI Secrets
+        run: |
+          CSRF_SEC=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          HEALTH_TOK=$(node -e "console.log(require('node:crypto').randomBytes(24).toString('hex'))")
+          ENC_KEY=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          echo "::add-mask::$CSRF_SEC"
+          echo "::add-mask::$HEALTH_TOK"
+          echo "::add-mask::$ENC_KEY"
+          {
+            echo "CI_CSRF_SECRET=$CSRF_SEC"
+            echo "CI_HEALTH_TOKEN=$HEALTH_TOK"
+            echo "CI_CRED_KEY_V1=$ENC_KEY"
+          } >> "$GITHUB_ENV"
       - name: Start API, Worker & Web Containers and Smoke Test
+        env:
+          CI_CSRF_SECRET: ${{ env.CI_CSRF_SECRET }}
+          CI_HEALTH_TOKEN: ${{ env.CI_HEALTH_TOKEN }}
+          CI_CRED_KEY_V1: ${{ env.CI_CRED_KEY_V1 }}
         run: |
           docker volume create sidomni_smoke_storage
           docker run -d --name sidomni-smoke-api --network host \
@@ -281,10 +314,10 @@ jobs:
             -e SUPABASE_ANON_KEY=synthetic-anon-key-for-ci \
             -e SUPABASE_JWKS_URL=https://synthetic.supabase.co/auth/v1/.well-known/jwks.json \
             -e SUPABASE_USE_LEGACY_HS256=false \
-            -e CSRF_SECRET=synthetic-ci-csrf-secret-must-be-at-least-32-chars \
-            -e HEALTH_CHECK_TOKEN=synthetic-ci-health-token-at-least-16-chars \
+            -e CSRF_SECRET="${CI_CSRF_SECRET}" \
+            -e HEALTH_CHECK_TOKEN="${CI_HEALTH_TOKEN}" \
             -e ACTIVE_CREDENTIALS_KEY_VERSION=v1 \
-            -e CREDENTIALS_ENCRYPTION_KEY_V1=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+            -e CREDENTIALS_ENCRYPTION_KEY_V1="${CI_CRED_KEY_V1}" \
             -e CORS_ALLOWED_ORIGINS=http://localhost:3000 \
             sidomni-prod-smoke:ci node apps/api/dist/main.js
           docker run -d --name sidomni-smoke-worker --network host \
@@ -293,7 +326,7 @@ jobs:
             -e PRIVATE_STORAGE_DIR=/var/lib/sidomni/storage \
             -e DATABASE_URL=postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public \
             -e ACTIVE_CREDENTIALS_KEY_VERSION=v1 \
-            -e CREDENTIALS_ENCRYPTION_KEY_V1=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+            -e CREDENTIALS_ENCRYPTION_KEY_V1="${CI_CRED_KEY_V1}" \
             sidomni-prod-smoke:ci node apps/worker/dist/main.js
           docker run -d --name sidomni-smoke-web --network host \
             -e NODE_ENV=production \
@@ -305,7 +338,7 @@ jobs:
             sleep 1
           done
           curl -sf http://127.0.0.1:3001/api/v1/health/live
-          curl -sf -H "X-Health-Token: synthetic-ci-health-token-at-least-16-chars" http://127.0.0.1:3001/api/v1/health/ready
+          curl -sf -H "X-Health-Token: ${CI_HEALTH_TOKEN}" http://127.0.0.1:3001/api/v1/health/ready
           curl -sf http://127.0.0.1:3000/onboarding >/dev/null
           docker exec sidomni-smoke-api node -e "const { renderSanitizedHtmlToPdf } = require('./apps/api/dist/modules/orders/orders-pdf.js'); renderSanitizedHtmlToPdf('<html><body><h1>Smoke PDF</h1></body></html>').then(b => { if (!b.subarray(0,5).toString().startsWith('%PDF-')) process.exit(1); console.log('CONTAINER_PDF_BYTES=' + b.length); })"
           docker exec sidomni-smoke-api sh -c "echo persist-ok > /var/lib/sidomni/storage/smoke.txt"
