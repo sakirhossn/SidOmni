@@ -252,10 +252,10 @@ docker compose -f infrastructure/docker-compose.prod.yml ps
 ```
 **Expected output:** `sidomni-caddy`, `sidomni-api`, `sidomni-worker`, and `sidomni-web` all `Up (healthy)`.
 
-Verify API liveness & readiness:
+Verify API liveness & readiness (load `HEALTH_CHECK_TOKEN` from `.env.api.production` or your runtime environment first):
 ```bash
 curl -sf https://app.yourdomain.in/api/v1/health/live
-curl -sf -H "X-Health-Token: YOUR_HEALTH_CHECK_TOKEN" https://app.yourdomain.in/api/v1/health/ready
+curl -sf -H "X-Health-Token: ${HEALTH_CHECK_TOKEN}" https://app.yourdomain.in/api/v1/health/ready
 ```
 
 ### Step 7.3: First-Owner Onboarding & MFA
