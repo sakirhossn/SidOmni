@@ -16,8 +16,9 @@ async function bootstrap(): Promise<void> {
     rawBody: true,
   });
 
-  if (env.NODE_ENV === 'production') {
-    app.set('trust proxy', 1);
+  const trustProxyHops = env.TRUST_PROXY_HOPS ?? (env.NODE_ENV === 'production' ? 1 : 0);
+  if (trustProxyHops > 0) {
+    app.set('trust proxy', trustProxyHops);
   }
   app.disable('x-powered-by');
   app.setGlobalPrefix('api/v1');

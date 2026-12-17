@@ -616,9 +616,9 @@ export class ImportsService {
         const rowHash = createHash('sha256').update(JSON.stringify(r)).digest('hex');
         let rowErr: string | null = null;
 
-        const formulaCell = Object.entries(r).find(([, v]) => /^[=+@]/.test(v));
+        const formulaCell = Object.entries(r).find(([, v]) => /^[=+\-@\t\r]/.test(v));
         if (formulaCell) {
-          rowErr = `Formula prefix characters (=, +, @) are not allowed in '${formulaCell[0]}'`;
+          rowErr = `Formula prefix characters (=, +, -, @) are not allowed in '${formulaCell[0]}'`;
         } else if (input.jobType === 'PRODUCTS') {
           const sku = (r.master_sku ?? '').toUpperCase();
           const name = r.product_name ?? '';
@@ -1381,7 +1381,15 @@ export class ImportsService {
           await new Promise<void>((resolve) => csvStream.once('drain', resolve));
         }
       } else if (wsWriter) {
-        wsWriter.addRow(row.map((c) => sanitizeSpreadsheetCell(c))).commit();
+        const sanitized = row.map((c) => sanitizeSpreadsheetCell(c));
+        approxBytes += Buffer.byteLength(sanitized.join(','), 'utf8');
+        if (approxBytes > MAX_EXPORT_BYTES) {
+          throw new BadRequestException({
+            errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+            message: 'Export exceeds maximum size limit (50 MB)',
+          });
+        }
+        wsWriter.addRow(sanitized).commit();
       }
     };
     try {
@@ -1613,8 +1621,11 @@ export class ImportsService {
       }
     }
 
+    const exportRootPrefix = EXPORT_STORAGE_ROOT.endsWith(path.sep)
+      ? EXPORT_STORAGE_ROOT
+      : `${EXPORT_STORAGE_ROOT}${path.sep}`;
     const resolved = path.resolve(EXPORT_STORAGE_ROOT, job.storageKey);
-    if (!resolved.startsWith(EXPORT_STORAGE_ROOT)) {
+    if (!resolved.startsWith(exportRootPrefix)) {
       throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Invalid storage key' });
     }
     if (job.expiresAt <= new Date()) {

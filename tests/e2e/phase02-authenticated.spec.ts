@@ -128,16 +128,10 @@ test.describe.serial('SidOmni Phase 02 Authenticated Operational UI & WCAG 2.2 A
     const migrator = new Client({ connectionString: dbUrl });
     await migrator.connect();
     try {
-      await migrator.query(`DELETE FROM public.audit_logs WHERE organization_id = $1`, [orgId]);
-      await migrator.query(`DELETE FROM public.inventory_movements WHERE organization_id = $1`, [orgId]);
       await migrator.query(`DELETE FROM public.inventory_balances WHERE organization_id = $1`, [orgId]);
       await migrator.query(`DELETE FROM public.stock_transfers WHERE organization_id = $1`, [orgId]);
       await migrator.query(`DELETE FROM public.import_jobs WHERE organization_id = $1`, [orgId]);
-      await migrator.query(`DELETE FROM public.products WHERE organization_id = $1`, [orgId]);
-      await migrator.query(`DELETE FROM public.locations WHERE organization_id = $1`, [orgId]);
       await migrator.query(`DELETE FROM public.user_sessions WHERE organization_id = $1`, [orgId]);
-      await migrator.query(`DELETE FROM public.organizations WHERE id = $1`, [orgId]);
-      await migrator.query(`DELETE FROM public.user_profiles WHERE id IN ($1, $2)`, [ownerId, staffId]);
     } finally {
       await migrator.end();
     }

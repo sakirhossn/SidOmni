@@ -131,6 +131,18 @@ export class CatalogueService {
           message: 'Category cannot be its own parent',
         });
       }
+      if (input.parentId) {
+        const parent = await tx.category.findFirst({
+          where: { id: input.parentId, organizationId: auth.organizationId },
+          select: { id: true },
+        });
+        if (!parent) {
+          throw new BadRequestException({
+            errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+            message: 'Parent category not found',
+          });
+        }
+      }
       return tx.category.update({
         where: { id },
         data: {
@@ -432,6 +444,8 @@ export class CatalogueService {
         });
       }
 
+      await this.assertCategoryAndBrandInTx(tx, auth.organizationId, input.categoryId, input.brandId);
+
       const product = await tx.product.create({
         data: {
           organizationId: auth.organizationId,
@@ -536,6 +550,8 @@ export class CatalogueService {
         });
       }
 
+      await this.assertCategoryAndBrandInTx(tx, auth.organizationId, input.categoryId, input.brandId);
+
       const updated = await tx.product.update({
         where: { id: productId },
         data: {
@@ -580,6 +596,7 @@ export class CatalogueService {
         throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Product not found' });
       }
       const now = new Date();
+
       const updated = await tx.product.update({
         where: { id: productId },
         data: { status: 'ARCHIVED', archivedAt: now },
@@ -648,9 +665,12 @@ export class CatalogueService {
       });
 
       // Best-effort cleanup of orphan image files after successful DB deletion
+      const imageRootPrefix = IMAGE_STORAGE_ROOT.endsWith(path.sep)
+        ? IMAGE_STORAGE_ROOT
+        : `${IMAGE_STORAGE_ROOT}${path.sep}`;
       for (const img of product.images) {
         const resolved = path.resolve(IMAGE_STORAGE_ROOT, img.storageKey);
-        if (resolved.startsWith(IMAGE_STORAGE_ROOT)) {
+        if (resolved.startsWith(imageRootPrefix)) {
           await fs.unlink(resolved).catch(() => undefined);
         }
       }
@@ -916,7 +936,8 @@ export class CatalogueService {
       UPC_A: 'upca',
     };
 
-    const heightMm = Math.min(80, Math.max(8, opts.heightMm ?? 18));
+    const parsedHeight = opts.heightMm !== undefined && Number.isFinite(opts.heightMm) ? opts.heightMm : 18;
+    const heightMm = Math.min(80, Math.max(8, parsedHeight));
     const svg = bwipjs.toSVG({
       bcid: bcidMap[barcode.barcodeType],
       text: barcode.barcodeValue,
@@ -1192,43 +1213,73 @@ export class CatalogueService {
     await fs.mkdir(orgDir, { recursive: true });
     await fs.writeFile(fullPath, buffer);
 
-    return this.prisma.runInTenant(auth.organizationId, async (tx) => {
-      const product = await tx.product.findFirst({
-        where: { id: productId, organizationId: auth.organizationId },
-      });
-      if (!product) {
-        await fs.unlink(fullPath).catch(() => undefined);
-        throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Product not found' });
-      }
-      if (input.isPrimary) {
-        await tx.productImage.updateMany({
-          where: { organizationId: auth.organizationId, productId, isPrimary: true },
-          data: { isPrimary: false },
+    try {
+      return await this.prisma.runInTenant(auth.organizationId, async (tx) => {
+        const product = await tx.product.findFirst({
+          where: { id: productId, organizationId: auth.organizationId },
         });
-      }
-      const created = await tx.productImage.create({
-        data: {
-          id: imageId,
-          organizationId: auth.organizationId,
-          productId,
-          variantId: input.variantId ?? null,
-          storageKey,
-          fileName: path.basename(input.fileName).slice(0, 255) || `image.${ext}`,
-          mimeType: mimeMap[kind],
-          sizeBytes: buffer.length,
-          altText: input.altText?.trim() || null,
-          isPrimary: input.isPrimary ?? false,
-        },
+        if (!product) {
+          throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Product not found' });
+        }
+        if (input.isPrimary) {
+          await tx.productImage.updateMany({
+            where: { organizationId: auth.organizationId, productId, isPrimary: true },
+            data: { isPrimary: false },
+          });
+        }
+        const created = await tx.productImage.create({
+          data: {
+            id: imageId,
+            organizationId: auth.organizationId,
+            productId,
+            variantId: input.variantId ?? null,
+            storageKey,
+            fileName: path.basename(input.fileName).slice(0, 255) || `image.${ext}`,
+            mimeType: mimeMap[kind],
+            sizeBytes: buffer.length,
+            altText: input.altText?.trim() || null,
+            isPrimary: input.isPrimary ?? false,
+          },
+        });
+        return {
+          id: created.id,
+          productId: created.productId,
+          fileName: created.fileName,
+          mimeType: created.mimeType,
+          sizeBytes: created.sizeBytes,
+          isPrimary: created.isPrimary,
+        };
       });
-      return {
-        id: created.id,
-        productId: created.productId,
-        fileName: created.fileName,
-        mimeType: created.mimeType,
-        sizeBytes: created.sizeBytes,
-        isPrimary: created.isPrimary,
-      };
-    });
+    } catch (err) {
+      await fs.unlink(fullPath).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  private async assertCategoryAndBrandInTx(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    categoryId?: string | null,
+    brandId?: string | null,
+  ): Promise<void> {
+    if (categoryId) {
+      const cat = await tx.category.findFirst({
+        where: { id: categoryId, organizationId },
+        select: { id: true },
+      });
+      if (!cat) {
+        throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Category not found' });
+      }
+    }
+    if (brandId) {
+      const brand = await tx.brand.findFirst({
+        where: { id: brandId, organizationId },
+        select: { id: true },
+      });
+      if (!brand) {
+        throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Brand not found' });
+      }
+    }
   }
 
   async getProductImageBinary(auth: AuthContext, imageId: string) {
@@ -1240,8 +1291,11 @@ export class CatalogueService {
     if (!img) {
       throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Image not found' });
     }
+    const imageRootPrefix = IMAGE_STORAGE_ROOT.endsWith(path.sep)
+      ? IMAGE_STORAGE_ROOT
+      : `${IMAGE_STORAGE_ROOT}${path.sep}`;
     const resolved = path.resolve(IMAGE_STORAGE_ROOT, img.storageKey);
-    if (!resolved.startsWith(IMAGE_STORAGE_ROOT)) {
+    if (!resolved.startsWith(imageRootPrefix)) {
       throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Invalid storage key' });
     }
     const data = await fs.readFile(resolved);

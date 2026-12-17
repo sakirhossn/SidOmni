@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
-import { apiFetch } from '@/lib/api-client';
+import { apiFetch, formatInrFromPaise } from '@/lib/api-client';
 import { Card } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
@@ -32,7 +32,7 @@ interface AnalyticsResponse {
 }
 
 function formatInr(paise: string | number | bigint): string {
-  return `₹${(Number(paise) / 100).toFixed(2)}`;
+  return formatInrFromPaise(Number(paise));
 }
 
 export default function AnalyticsPage() {
@@ -79,9 +79,9 @@ export default function AnalyticsPage() {
       {error && <ErrorState message={error} onRetry={() => void load()} />}
 
       <div className="grid grid-cols-1 gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 sm:grid-cols-3">
-        <input type="date" aria-label="Analytics From Date" className="min-h-[38px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[14px]" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-        <input type="date" aria-label="Analytics To Date" className="min-h-[38px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[14px]" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-        <select aria-label="Analytics Channel" className="min-h-[38px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[14px]" value={channelCode} onChange={(e) => setChannelCode(e.target.value)}>
+        <input type="date" aria-label="Analytics From Date" className="min-h-[44px] sm:min-h-[38px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[14px]" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+        <input type="date" aria-label="Analytics To Date" className="min-h-[44px] sm:min-h-[38px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[14px]" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+        <select aria-label="Analytics Channel" className="min-h-[44px] sm:min-h-[38px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[14px]" value={channelCode} onChange={(e) => setChannelCode(e.target.value)}>
           <option value="">All Channels</option>
           <option value="AMAZON">Amazon</option>
           <option value="FLIPKART">Flipkart</option>
@@ -175,26 +175,33 @@ export default function AnalyticsPage() {
           <Card>
             <h2 className="text-[16px] font-semibold">Fast-Moving SKUs</h2>
             <div className="mt-3">
-              <DataTableWrapper label="Fast moving SKUs">
-                <thead>
-                  <tr>
-                    <TableHeadCell>SKU</TableHeadCell>
-                    <TableHeadCell>Product</TableHeadCell>
-                    <TableHeadCell numeric>Qty Sold</TableHeadCell>
-                    <TableHeadCell numeric>Revenue</TableHeadCell>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.fastMovingSkus.map((s) => (
-                    <tr key={s.sku}>
-                      <TableCell mono>{s.sku}</TableCell>
-                      <TableCell>{s.name}</TableCell>
-                      <TableCell numeric>{s.qtySold}</TableCell>
-                      <TableCell numeric>{formatInr(s.revenuePaise)}</TableCell>
+              {data.fastMovingSkus.length === 0 ? (
+                <EmptyState
+                  title="No fast-moving SKUs yet"
+                  description="Sales across orders and POS will populate top SKUs here."
+                />
+              ) : (
+                <DataTableWrapper label="Fast moving SKUs">
+                  <thead>
+                    <tr>
+                      <TableHeadCell>SKU</TableHeadCell>
+                      <TableHeadCell>Product</TableHeadCell>
+                      <TableHeadCell numeric>Qty Sold</TableHeadCell>
+                      <TableHeadCell numeric>Revenue</TableHeadCell>
                     </tr>
-                  ))}
-                </tbody>
-              </DataTableWrapper>
+                  </thead>
+                  <tbody>
+                    {data.fastMovingSkus.map((s) => (
+                      <tr key={s.sku}>
+                        <TableCell mono>{s.sku}</TableCell>
+                        <TableCell>{s.name}</TableCell>
+                        <TableCell numeric>{s.qtySold}</TableCell>
+                        <TableCell numeric>{formatInr(s.revenuePaise)}</TableCell>
+                      </tr>
+                    ))}
+                  </tbody>
+                </DataTableWrapper>
+              )}
             </div>
           </Card>
         </>

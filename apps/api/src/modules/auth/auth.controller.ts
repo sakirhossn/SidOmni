@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { API_ERROR_CODES, MFA_REQUIRED_ROLES, type RoleCode } from '@sidomni/shared';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -138,12 +138,14 @@ export class AuthController {
     const ipHash = req.ip ? createHash('sha256').update(req.ip).digest('hex').slice(0, 32) : 'unknown';
     const ipKey = `ip:${ipHash}`;
 
-    // Bounded storage: opportunistically prune expired rate-limit entries older than 1 hour
-    await this.prisma.$executeRaw`
-      DELETE FROM public.auth_rate_limits
-      WHERE window_reset_at < NOW() - INTERVAL '1 hour'
-        AND (cooldown_until IS NULL OR cooldown_until < NOW())
-    `;
+    // Bounded storage: probabilistically prune expired rate-limit entries (~2% of logins)
+    if (randomInt(0, 100) < 2) {
+      await this.prisma.$executeRaw`
+        DELETE FROM public.auth_rate_limits
+        WHERE window_reset_at < NOW() - INTERVAL '1 hour'
+          AND (cooldown_until IS NULL OR cooldown_until < NOW())
+      `;
+    }
 
     // Atomic pre-auth gate: reserve attempt slot BEFORE calling Supabase so simultaneous requests cannot bypass limits
     const [accPre] = await this.prisma.$queryRaw<
@@ -700,7 +702,10 @@ export class AuthController {
       }
       const newRole = roleCodeRaw as RoleCode;
 
-      const maxHours = Number(process.env.SESSION_MAX_LIFETIME_HOURS ?? 12);
+      const isPrivileged = MFA_REQUIRED_ROLES.has(newRole);
+      const maxHours = isPrivileged
+        ? Number(process.env.PRIVILEGED_SESSION_MAX_HOURS ?? 8)
+        : Number(process.env.SESSION_MAX_LIFETIME_HOURS ?? 12);
       res.cookie('sidomni_org_id', targetOrgId, this.cookieOptions(maxHours * 3600_000, true));
 
       return {

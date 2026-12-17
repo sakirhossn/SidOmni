@@ -64,7 +64,7 @@ export class ShopifyAdapter implements ChannelAdapter {
       fetchShippingLabel: false,
       updateTracking: true,
       supportsWebhooks: true,
-      supportsOAuthTokenRefresh: true,
+      supportsOAuthTokenRefresh: false,
     };
   }
 
@@ -427,9 +427,7 @@ export class ShopifyAdapter implements ChannelAdapter {
     const quantities = updates.map((u) => {
       const invItemId = u.externalInventoryItemId
         ? normalizeShopifyGid(u.externalInventoryItemId, 'InventoryItem')
-        : u.externalVariantId
-          ? normalizeShopifyGid(u.externalVariantId, 'InventoryItem')
-          : '';
+        : '';
       const locExtId = u.locationExternalId ? normalizeShopifyGid(u.locationExternalId, 'Location') : '';
       if (!locExtId || !invItemId) {
         throw new Error(

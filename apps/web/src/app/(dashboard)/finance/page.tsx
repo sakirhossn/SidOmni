@@ -341,7 +341,6 @@ export default function FinancePage() {
                 <EmptyState title="No sales in period" description="Orders in selected filters appear here." />
               ) : (
                 <DataTableWrapper label="Sales Register">
-                  <table className="w-full text-left">
                     <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
                       <tr>
                         <TableHeadCell>Order</TableHeadCell>
@@ -360,7 +359,6 @@ export default function FinancePage() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
                 </DataTableWrapper>
               )}
             </Card>
@@ -371,7 +369,6 @@ export default function FinancePage() {
                 <EmptyState title="No supplier invoices" description="Recorded supplier invoices appear here." />
               ) : (
                 <DataTableWrapper label="Purchase Register">
-                  <table className="w-full text-left">
                     <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
                       <tr>
                         <TableHeadCell>Invoice</TableHeadCell>
@@ -393,7 +390,6 @@ export default function FinancePage() {
                         );
                       })}
                     </tbody>
-                  </table>
                 </DataTableWrapper>
               )}
             </Card>
@@ -462,10 +458,11 @@ export default function FinancePage() {
                     <option key={loc.id} value={loc.id}>{loc.code}</option>
                   ))}
                 </select>
-                <input className={ctrlCls} placeholder="Settlement Reference #" value={settlementRef} onChange={(e) => setSettlementRef(e.target.value)} required />
+                <input className={ctrlCls} aria-label="Settlement Reference Number" placeholder="Settlement Reference #" value={settlementRef} onChange={(e) => setSettlementRef(e.target.value)} required />
                 <input className={ctrlCls} type="date" aria-label="Settlement Date" value={settlementDate} onChange={(e) => setSettlementDate(e.target.value)} required />
-                <input className={ctrlCls} type="number" step="0.01" placeholder="Actual Paid ₹" value={actualPaidInr} onChange={(e) => setActualPaidInr(e.target.value)} required />
+                <input className={ctrlCls} type="number" step="0.01" aria-label="Actual Paid Amount (INR)" placeholder="Actual Paid ₹" value={actualPaidInr} onChange={(e) => setActualPaidInr(e.target.value)} required />
                 <textarea
+                  aria-label="Settlement CSV Data"
                   className="sm:col-span-6 min-h-[96px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 font-mono text-[12px]"
                   placeholder="external_order_id,transaction_id,gross_sales_inr,commission_inr,shipping_fee_inr,collection_fee_inr,ad_deduction_inr,refund_deduction_inr,tcs_inr,tds_inr,other_adjustment_inr"
                   value={csvText}
@@ -535,7 +532,6 @@ export default function FinancePage() {
               <EmptyState title="No settlements imported" description="Import Amazon, Flipkart, or Meesho CSV statements above." />
             ) : (
               <DataTableWrapper label="Settlement History">
-                <table className="w-full text-left">
                   <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
                     <tr>
                       <TableHeadCell>Platform</TableHeadCell>
@@ -573,7 +569,6 @@ export default function FinancePage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
               </DataTableWrapper>
             )}
           </Card>
@@ -587,7 +582,6 @@ export default function FinancePage() {
                 <StatusIndicator tone={statusTone(selectedSettlement.status)} label={selectedSettlement.status} />
               </div>
               <DataTableWrapper label="Settlement Lines">
-                <table className="w-full text-left">
                   <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
                     <tr>
                       <TableHeadCell>External Order ID</TableHeadCell>
@@ -610,12 +604,14 @@ export default function FinancePage() {
                             <div className="flex flex-wrap gap-2">
                               <input
                                 className="w-44 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px]"
+                                aria-label={`Order UUID for ${ln.externalOrderId}`}
                                 placeholder="Order UUID (optional)"
                                 value={lineOrderInputs[ln.id] ?? ''}
                                 onChange={(e) => setLineOrderInputs((p) => ({ ...p, [ln.id]: e.target.value }))}
                               />
                               <input
                                 className="w-44 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px]"
+                                aria-label={`Discrepancy reason for ${ln.externalOrderId}`}
                                 placeholder="Discrepancy reason"
                                 value={lineReasonInputs[ln.id] ?? ''}
                                 onChange={(e) => setLineReasonInputs((p) => ({ ...p, [ln.id]: e.target.value }))}
@@ -651,20 +647,19 @@ export default function FinancePage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
               </DataTableWrapper>
 
               {canReconcile && (
                 <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-[var(--color-border)] pt-4">
                   <div className="w-40">
                     <label className="mb-1 block text-[12px] text-[var(--color-muted-foreground)]">Actual Paid (₹)</label>
-                    <input className={ctrlCls} type="number" step="0.01" value={reconcilePaidInr} onChange={(e) => setReconcilePaidInr(e.target.value)} />
+                    <input className={ctrlCls} aria-label="Reconcile Actual Paid (INR)" type="number" step="0.01" value={reconcilePaidInr} onChange={(e) => setReconcilePaidInr(e.target.value)} />
                   </div>
                   <div className="min-w-[220px] flex-1">
                     <label className="mb-1 block text-[12px] text-[var(--color-muted-foreground)]">
                       {selectedSettlement.status === 'RECONCILED' ? 'Audited Correction Reason' : 'Reconciliation / Discrepancy Note'}
                     </label>
-                    <input className={ctrlCls} value={reconcileNotes} onChange={(e) => setReconcileNotes(e.target.value)} placeholder="Enter note or reason..." />
+                    <input className={ctrlCls} aria-label="Reconciliation Note or Reason" value={reconcileNotes} onChange={(e) => setReconcileNotes(e.target.value)} placeholder="Enter note or reason..." />
                   </div>
                   {selectedSettlement.status !== 'RECONCILED' &&
                     Math.round(Number(reconcilePaidInr || '0') * 100) !== Number(selectedSettlement.netSettlementPaise) && (
@@ -809,7 +804,6 @@ export default function FinancePage() {
               <EmptyState title="No HSN activity" description="Issued invoices and credit notes in this period appear here." />
             ) : (
               <DataTableWrapper label="HSN-Wise GST Summary">
-                <table className="w-full text-left">
                   <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
                     <tr>
                       <TableHeadCell>HSN Code</TableHeadCell>
@@ -830,7 +824,6 @@ export default function FinancePage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
               </DataTableWrapper>
             )}
           </Card>

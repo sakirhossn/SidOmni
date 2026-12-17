@@ -15,7 +15,7 @@ import {
   type WebhookVerificationResult,
 } from '../contracts';
 import { RateLimitedError, SsrfBlockedError, safeChannelFetch, withRateLimitBackoff } from '../security';
-import { asStr, getHeader, parseMoneyToPaise, verifyHmacBase64 } from './shared';
+import { asStr, getHeader, normalizedOrderSchema, parseMoneyToPaise, validateProviderData, verifyHmacBase64 } from './shared';
 
 export class WooCommerceAdapter implements ChannelAdapter {
   readonly platform = 'WOOCOMMERCE' as const;
@@ -111,7 +111,7 @@ export class WooCommerceAdapter implements ChannelAdapter {
     const billing = (o.billing as Record<string, unknown> | undefined) ?? undefined;
     const status = asStr(o.status, 'pending').toLowerCase();
 
-    return {
+    const norm: NormalizedChannelOrder = {
       externalOrderId: asStr(o.id),
       externalOrderNumber: asStr(o.number ?? o.id),
       currency: asStr(o.currency, 'INR'),
@@ -156,6 +156,7 @@ export class WooCommerceAdapter implements ChannelAdapter {
       createdAt: asStr(o.date_created_gmt ?? o.date_created, new Date().toISOString()),
       updatedAt: asStr(o.date_modified_gmt ?? o.date_modified, new Date().toISOString()),
     };
+    return validateProviderData<NormalizedChannelOrder>(normalizedOrderSchema, norm, 'WOOCOMMERCE');
   }
 
   async fetchOrders(

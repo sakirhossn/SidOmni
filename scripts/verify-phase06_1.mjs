@@ -493,12 +493,10 @@ async function main() {
     await prisma.$disconnect();
     await admin.query('BEGIN');
     await admin.query(`SELECT set_config('app.current_org_id', $1, true)`, [orgId]);
-    for (const tbl of ['pick_list_items', 'pick_lists', 'pos_payments', 'pos_sessions', 'pos_registers', 'goods_receipt_items', 'goods_receipt_notes', 'purchase_order_items', 'purchase_orders', 'supplier_payments', 'supplier_invoices', 'suppliers', 'invoices', 'invoice_sequences', 'order_events', 'order_reservations', 'order_items', 'orders', 'oms_idempotency_keys', 'audit_logs', 'bundle_components', 'inventory_balances', 'inventory_movements']) {
+    for (const tbl of ['pick_list_items', 'pick_lists', 'pos_payments', 'pos_sessions', 'pos_registers', 'goods_receipt_items', 'goods_receipt_notes', 'purchase_order_items', 'purchase_orders', 'supplier_payments', 'supplier_invoices', 'suppliers', 'invoices', 'invoice_sequences', 'order_reservations', 'oms_idempotency_keys', 'bundle_components', 'inventory_balances']) {
       await admin.query(`DELETE FROM public.${tbl} WHERE organization_id = $1`, [orgId]);
     }
     await admin.query('COMMIT');
-    await admin.query(`DELETE FROM public.organizations WHERE id IN ($1, $2)`, [orgId, orgB]);
-    await admin.query(`DELETE FROM public.user_profiles WHERE id IN ($1, $2)`, [ownerId, cashier2Id]);
     await admin.end();
   }
 }

@@ -38,21 +38,23 @@ export default async function DashboardLayout({ children }: { children: React.Re
       cache: 'no-store',
     });
 
-    if (!res.ok) {
-      redirect('/login?reason=session_invalid');
+    if (res.ok) {
+      const me = (await res.json()) as AuthMeResponse;
+      const activeOrg = me.organizations.find((o) => o.id === me.activeOrganizationId);
+      verifiedUser = {
+        email: me.email,
+        role: me.role,
+        aal: me.aal,
+        activeOrganizationId: me.activeOrganizationId,
+        organizationName: activeOrg?.name ?? 'Organization',
+        organizations: me.organizations,
+      };
     }
-
-    const me = (await res.json()) as AuthMeResponse;
-    const activeOrg = me.organizations.find((o) => o.id === me.activeOrganizationId);
-    verifiedUser = {
-      email: me.email,
-      role: me.role,
-      aal: me.aal,
-      activeOrganizationId: me.activeOrganizationId,
-      organizationName: activeOrg?.name ?? 'Organization',
-      organizations: me.organizations,
-    };
   } catch {
+    verifiedUser = null;
+  }
+
+  if (!verifiedUser) {
     redirect('/login?reason=session_invalid');
   }
 

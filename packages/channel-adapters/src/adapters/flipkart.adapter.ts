@@ -16,6 +16,7 @@ import {
   type WebhookVerificationResult,
 } from '../contracts';
 import {
+  FLIPKART_API_HOSTS,
   RateLimitedError,
   SsrfBlockedError,
   isLocalhostTestAllowed,
@@ -108,6 +109,7 @@ export class FlipkartAdapter implements ChannelAdapter {
         headers: { Authorization: `Basic ${basic}`, Accept: 'application/json' },
         timeoutMs: ctx.timeoutMs,
         allowInsecureLocalhostForTest: ctx.allowInsecureLocalhostForTest,
+        allowedHosts: FLIPKART_API_HOSTS,
       });
       if (res.status === 401 || res.status === 403) {
         fkTokenCache.delete(cacheKey);
@@ -138,35 +140,42 @@ export class FlipkartAdapter implements ChannelAdapter {
     const url = path.startsWith('http') ? path : `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
 
     return withRateLimitBackoff(async () => {
-      const token = await this.getAccessToken(ctx);
-      const res = await safeChannelFetch(url, {
-        method,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
-          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-        timeoutMs: ctx.timeoutMs,
-        allowInsecureLocalhostForTest: ctx.allowInsecureLocalhostForTest,
-      });
+      for (let authAttempt = 0; authAttempt < 2; authAttempt++) {
+        const token = await this.getAccessToken(ctx);
+        const res = await safeChannelFetch(url, {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          timeoutMs: ctx.timeoutMs,
+          allowInsecureLocalhostForTest: ctx.allowInsecureLocalhostForTest,
+          allowedHosts: FLIPKART_API_HOSTS,
+        });
 
-      if (res.status === 429) {
-        const retryAfter = Number(res.headers.get('Retry-After') ?? '2') || 2;
-        throw new RateLimitedError(retryAfter, 'Flipkart Seller API rate limit exceeded');
+        if (res.status === 429) {
+          const retryAfter = Number(res.headers.get('Retry-After') ?? '2') || 2;
+          throw new RateLimitedError(retryAfter, 'Flipkart Seller API rate limit exceeded');
+        }
+        if (res.status === 401 || res.status === 403) {
+          clearFlipkartTokenCache(ctx.accountId);
+          if (authAttempt === 0) {
+            continue;
+          }
+          throw new Error(`AUTH_EXPIRED: Flipkart Seller API unauthorized (${String(res.status)})`);
+        }
+        if (!res.ok) {
+          throw new Error(`Flipkart Seller API HTTP ${String(res.status)}`);
+        }
+        const json = (await res.json()) as T;
+        if (json === null || typeof json !== 'object') {
+          throw new ProviderSchemaError('FLIPKART', 'Expected JSON object response');
+        }
+        return json;
       }
-      if (res.status === 401 || res.status === 403) {
-        clearFlipkartTokenCache(ctx.accountId);
-        throw new Error(`AUTH_EXPIRED: Flipkart Seller API unauthorized (${String(res.status)})`);
-      }
-      if (!res.ok) {
-        throw new Error(`Flipkart Seller API HTTP ${String(res.status)}`);
-      }
-      const json = (await res.json()) as T;
-      if (json === null || typeof json !== 'object') {
-        throw new ProviderSchemaError('FLIPKART', 'Expected JSON object response');
-      }
-      return json;
+      throw new Error('AUTH_EXPIRED: Flipkart Seller API unauthorized');
     });
   }
 

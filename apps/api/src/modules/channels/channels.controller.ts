@@ -14,6 +14,7 @@ import {
 import { API_ERROR_CODES } from '@sidomni/shared';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
+import { parseOptionalUuid } from '../../common/validation';
 import { RequirePermissions, RequireRecentAuth } from '../../security/decorators';
 import { ChannelsService } from './channels.service';
 
@@ -218,7 +219,7 @@ export class ChannelsController {
   @Get('exceptions')
   @RequirePermissions('channel:read')
   listExceptions(@Req() req: AuthenticatedRequest, @Query('accountId') accountId?: string) {
-    return this.channels.listExceptions(getAuthContext(req), accountId);
+    return this.channels.listExceptions(getAuthContext(req), parseOptionalUuid(accountId, 'accountId'));
   }
 
   @Post('exceptions/:exceptionId/resolve')
@@ -244,7 +245,7 @@ export class ChannelsController {
   @Get('sync-jobs')
   @RequirePermissions('channel:read')
   listSyncJobs(@Req() req: AuthenticatedRequest, @Query('accountId') accountId?: string) {
-    return this.channels.listSyncJobs(getAuthContext(req), accountId);
+    return this.channels.listSyncJobs(getAuthContext(req), parseOptionalUuid(accountId, 'accountId'));
   }
 
   @Post('sync-jobs/:jobId/retry')

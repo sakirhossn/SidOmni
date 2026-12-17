@@ -604,11 +604,10 @@ export class InventoryService {
         });
       }
 
-      const revCostDelta = revQtyDelta !== 0 ? -original.total_cost_paise : 0n;
-      let newTotalValue = locked.total_value_paise + revCostDelta;
-      if (newPhysical === 0 || newTotalValue < 0n) {
-        newTotalValue = 0n;
-      }
+      const rawCostDelta = revQtyDelta !== 0 ? -original.total_cost_paise : 0n;
+      const unclampedTotalValue = locked.total_value_paise + rawCostDelta;
+      const newTotalValue = newPhysical === 0 || unclampedTotalValue < 0n ? 0n : unclampedTotalValue;
+      const revCostDelta = newTotalValue - locked.total_value_paise;
       const newAvgScaled =
         newPhysical === 0 ? 0n : (newTotalValue * 1_000_000n + BigInt(newPhysical) / 2n) / BigInt(newPhysical);
       const newAvgPaise = roundHalfUpFromScaled(newAvgScaled);
@@ -764,10 +763,11 @@ export class InventoryService {
     const now = new Date();
 
     for (const item of items) {
-      const movKey = `${idempotencyKey}:out:${item.variantId}`;
+      const movKey = `${idempotencyKey}:out:${item.id}`;
       const op = 'TRANSFER_DISPATCH';
       const payloadHash = computeIdempotencyHash(op, {
         transferId: transfer.id,
+        transferItemId: item.id,
         variantId: item.variantId,
         quantity: item.quantity,
       });
@@ -912,10 +912,11 @@ export class InventoryService {
     const now = new Date();
 
     for (const item of items) {
-      const movKey = `${idempotencyKey}:in:${item.variantId}`;
+      const movKey = `${idempotencyKey}:in:${item.id}`;
       const op = 'TRANSFER_RECEIPT';
       const payloadHash = computeIdempotencyHash(op, {
         transferId: transfer.id,
+        transferItemId: item.id,
         variantId: item.variantId,
         quantity: item.quantity,
       });
@@ -1099,93 +1100,6 @@ export class InventoryService {
     return this.runWithRetry(auth.organizationId, (tx) =>
       this.executeReceiveInTx(tx, auth, transferId, idempotencyKey, correlationId),
     );
-  }
-
-  /**
-   * Prepared atomic component reservation interface for Phase 03 OMS.
-   * Locks all component balances in deterministic order at a single fulfillment location.
-   */
-  async reserveBundleComponentsForLocation(
-    auth: AuthContext,
-    bundleVariantId: string,
-    locationId: string,
-    bundleQty: number,
-    idempotencyKey: string,
-    correlationId: string,
-  ): Promise<{ reservedComponents: Array<{ variantId: string; quantity: number }> }> {
-    if (!hasPermission(auth.role, 'inventory:adjust') && !hasPermission(auth.role, 'order:manage')) {
-      throw new ForbiddenException({
-        errorCode: API_ERROR_CODES.FORBIDDEN,
-        message: 'Insufficient permissions for component reservation',
-      });
-    }
-    return this.runWithRetry(auth.organizationId, async (tx) => {
-      await this.locationsService.assertLocationAccess(tx, auth, locationId);
-      const components = await tx.bundleComponent.findMany({
-        where: { organizationId: auth.organizationId, bundleVariantId },
-        orderBy: { componentVariantId: 'asc' },
-      });
-      if (components.length === 0) {
-        throw new BadRequestException({
-          errorCode: API_ERROR_CODES.VALIDATION_ERROR,
-          message: 'Bundle has no configured components',
-        });
-      }
-
-      const reservedComponents: Array<{ variantId: string; quantity: number }> = [];
-      for (const comp of components) {
-        const reqQty = comp.quantity * bundleQty;
-        const locked = await this.lockOrCreateBalance(
-          tx,
-          auth.organizationId,
-          comp.componentVariantId,
-          locationId,
-          null,
-        );
-        const avail = locked.physical_qty - locked.reserved_qty - locked.damaged_qty;
-        if (reqQty > avail) {
-          throw new ConflictException({
-            errorCode: API_ERROR_CODES.INSUFFICIENT_STOCK,
-            message: `Insufficient component ${comp.componentVariantId} at location (need ${String(reqQty)}, avail ${String(avail)})`,
-          });
-        }
-        const newReserved = locked.reserved_qty + reqQty;
-        await tx.inventoryBalance.update({
-          where: { id: locked.id },
-          data: { reservedQty: newReserved },
-        });
-        await tx.inventoryMovement.create({
-          data: {
-            organizationId: auth.organizationId,
-            variantId: comp.componentVariantId,
-            locationId,
-            movementType: 'RESERVE',
-            quantityDelta: 0,
-            reservedDelta: reqQty,
-            damagedDelta: 0,
-            inTransitDelta: 0,
-            balanceAfterPhysical: locked.physical_qty,
-            balanceAfterReserved: newReserved,
-            balanceAfterDamaged: locked.damaged_qty,
-            balanceAfterInTransit: locked.in_transit_qty,
-            referenceType: 'bundle_reservation',
-            referenceId: bundleVariantId,
-            reason: `Bundle component reservation (${correlationId})`,
-            actorUserId: auth.userId,
-            idempotencyKey: `${idempotencyKey}:${comp.componentVariantId}`,
-            idempotencyOperation: 'BUNDLE_RESERVE',
-            idempotencyHash: computeIdempotencyHash('BUNDLE_RESERVE', {
-              bundleVariantId,
-              locationId,
-              componentVariantId: comp.componentVariantId,
-              reqQty,
-            }),
-          },
-        });
-        reservedComponents.push({ variantId: comp.componentVariantId, quantity: reqQty });
-      }
-      return { reservedComponents };
-    });
   }
 
   /**

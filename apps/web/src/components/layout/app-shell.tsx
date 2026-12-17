@@ -41,6 +41,7 @@ import { StatusIndicator } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { OfflineBanner } from '../ui/states';
+import { apiFetch } from '@/lib/api-client';
 
 interface NavItem {
   href: string;
@@ -99,37 +100,20 @@ export function AppShell({
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
 
-  const fetchCsrf = async (apiUrl: string): Promise<string | undefined> => {
-    const res = await fetch(`${apiUrl}/api/v1/auth/csrf`, { credentials: 'include' });
-    const data = (await res.json()) as { csrfToken?: string };
-    return data.csrfToken;
-  };
-
   const handleSwitchOrg = async (targetOrgId: string) => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
-    const csrf = await fetchCsrf(apiUrl);
-    const res = await fetch(`${apiUrl}/api/v1/auth/switch-org`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
-      },
-      body: JSON.stringify({ organizationId: targetOrgId }),
-    });
-    if (res.ok) {
+    try {
+      await apiFetch('/auth/switch-org', {
+        method: 'POST',
+        body: JSON.stringify({ organizationId: targetOrgId }),
+      });
       router.refresh();
+    } catch {
+      // Keep active organization unchanged if switch fails
     }
   };
 
   const handleLogout = async () => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
-    const csrf = await fetchCsrf(apiUrl);
-    await fetch(`${apiUrl}/api/v1/auth/logout`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: csrf ? { 'X-CSRF-Token': csrf } : {},
-    });
+    await apiFetch('/auth/logout', { method: 'POST' }).catch(() => undefined);
     router.push('/login');
   };
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -184,7 +168,7 @@ export function AppShell({
                   aria-current={isActive ? 'page' : undefined}
                   className={`flex min-h-[44px] sm:min-h-[36px] items-center gap-3 rounded-[8px] px-3 text-[14px] font-medium transition-colors duration-150 ${
                     isActive
-                      ? 'bg-[var(--color-sidebar-selected)] text-[#A7F3D0]'
+                      ? 'bg-[var(--color-sidebar-selected)] text-[var(--color-accent-soft)]'
                       : 'text-[var(--color-sidebar-foreground)] hover:bg-white/10'
                   }`}
                 >
@@ -236,7 +220,7 @@ export function AppShell({
             )}
           </button>
         </div>
-        <div className="flex-1">{renderNavLinks()}</div>
+        <div className="flex-1 overflow-y-auto">{renderNavLinks()}</div>
         {!collapsed && (
           <div className="border-t border-[var(--color-sidebar-border)] p-3 text-[12px] text-[var(--color-sidebar-muted)]">
             <p className="font-medium text-[var(--color-sidebar-foreground)]">SidOmni Operations</p>
@@ -256,9 +240,9 @@ export function AppShell({
         onClick={(e) => {
           if (e.target === mobileDialogRef.current) setMobileOpen(false);
         }}
-        className="m-0 h-full max-h-full w-[280px] max-w-[85vw] border-r border-[var(--color-sidebar-border)] bg-[var(--color-sidebar)] p-0 text-[var(--color-sidebar-foreground)] backdrop:bg-black/50 overscroll-contain"
+        className="m-0 h-full max-h-full w-[280px] max-w-[85vw] border-r border-[var(--color-sidebar-border)] bg-[var(--color-sidebar)] p-0 text-[var(--color-sidebar-foreground)] backdrop:bg-black/50 overscroll-contain open:flex open:flex-col"
       >
-        <div className="flex h-[56px] items-center justify-between border-b border-[var(--color-sidebar-border)] px-4">
+        <div className="flex h-[56px] shrink-0 items-center justify-between border-b border-[var(--color-sidebar-border)] px-4">
           <SidOmniLogo variant="full" surface="dark" className="h-7 w-auto" />
           <button
             type="button"
@@ -269,7 +253,36 @@ export function AppShell({
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
-        {renderNavLinks(() => setMobileOpen(false))}
+        {user && (
+          <div className="shrink-0 border-b border-[var(--color-sidebar-border)] px-4 py-3 sm:hidden">
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--color-sidebar-muted)]" aria-hidden="true" />
+                {user.organizations.length > 1 ? (
+                  <select
+                    aria-label="Active organization (mobile)"
+                    value={user.activeOrganizationId}
+                    onChange={(e) => void handleSwitchOrg(e.target.value)}
+                    className="min-h-[36px] rounded-[6px] border border-[var(--color-sidebar-border)] bg-[var(--color-sidebar)] px-2 py-1 text-[12px] font-medium text-[var(--color-sidebar-foreground)]"
+                  >
+                    {user.organizations.map((org) => (
+                      <option key={org.id} value={org.id}>
+                        {org.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="truncate font-medium">{user.organizationName}</span>
+                )}
+              </div>
+              <StatusIndicator
+                tone={user.aal === 'aal2' ? 'success' : 'warning'}
+                label={user.aal === 'aal2' ? 'MFA' : 'No MFA'}
+              />
+            </div>
+          </div>
+        )}
+        <div className="flex-1 overflow-y-auto">{renderNavLinks(() => setMobileOpen(false))}</div>
       </dialog>
 
       {/* Main Content Column */}
@@ -384,7 +397,7 @@ export function AppShell({
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
         title="Command Palette"
-        description="Jump to an implemented Phase 01 workspace route."
+        description="Jump to a workspace route."
       >
         <div className="space-y-3">
           <input

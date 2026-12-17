@@ -16,7 +16,10 @@ import { API_ERROR_CODES } from '@sidomni/shared';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
 import { RequirePermissions, RequireRecentAuth } from '../../security/decorators';
+import { parseOptionalEnum, parseOptionalUuid } from '../../common/validation';
 import { FinanceService } from './finance.service';
+
+const ORDER_CHANNEL_CODES = ['DIRECT', 'LOCAL_SHOP', 'WHOLESALE', 'SHOPIFY', 'WOOCOMMERCE', 'CUSTOM_WEB', 'AMAZON', 'FLIPKART', 'MEESHO'] as const;
 
 const importSettlementSchema = z.object({
   platform: z.enum(['AMAZON', 'FLIPKART', 'MEESHO', 'SHOPIFY', 'WOOCOMMERCE', 'CUSTOM_WEB']),
@@ -82,8 +85,8 @@ export class FinanceController {
     return this.finance.getFinancialOverview(getAuthContext(req), {
       from,
       to,
-      channelCode,
-      locationId,
+      channelCode: parseOptionalEnum(channelCode, ORDER_CHANNEL_CODES, 'channelCode'),
+      locationId: parseOptionalUuid(locationId, 'locationId'),
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
     });
@@ -97,7 +100,11 @@ export class FinanceController {
     @Query('month') month?: string,
     @Query('locationId') locationId?: string,
   ): Promise<unknown> {
-    return this.finance.getGstReport(getAuthContext(req), { financialYear, month, locationId });
+    return this.finance.getGstReport(getAuthContext(req), {
+      financialYear,
+      month,
+      locationId: parseOptionalUuid(locationId, 'locationId'),
+    });
   }
 
   @Get('gst/export')
@@ -111,7 +118,11 @@ export class FinanceController {
     @Query('month') month?: string,
     @Query('locationId') locationId?: string,
   ): Promise<string> {
-    return this.finance.exportGstCsv(getAuthContext(req), { financialYear, month, locationId });
+    return this.finance.exportGstCsv(getAuthContext(req), {
+      financialYear,
+      month,
+      locationId: parseOptionalUuid(locationId, 'locationId'),
+    });
   }
 
   @Get('analytics')
@@ -123,7 +134,12 @@ export class FinanceController {
     @Query('channelCode') channelCode?: string,
     @Query('locationId') locationId?: string,
   ): Promise<unknown> {
-    return this.finance.getAnalytics(getAuthContext(req), { from, to, channelCode, locationId });
+    return this.finance.getAnalytics(getAuthContext(req), {
+      from,
+      to,
+      channelCode: parseOptionalEnum(channelCode, ORDER_CHANNEL_CODES, 'channelCode'),
+      locationId: parseOptionalUuid(locationId, 'locationId'),
+    });
   }
 
   @Get('channel-accounts')
@@ -147,7 +163,7 @@ export class FinanceController {
       limit: limit ? Number(limit) : undefined,
       platform,
       status,
-      locationId,
+      locationId: parseOptionalUuid(locationId, 'locationId'),
     });
   }
 
@@ -163,7 +179,7 @@ export class FinanceController {
 
   @Post('settlements/import')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @RequirePermissions('finance:read')
+  @RequirePermissions('finance:read', 'refund:approve')
   @RequireRecentAuth()
   async importSettlement(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<unknown> {
     const parsed = importSettlementSchema.safeParse(body);
@@ -175,7 +191,7 @@ export class FinanceController {
 
   @Post('settlements/lines/:lineId/resolve')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @RequirePermissions('finance:read')
+  @RequirePermissions('finance:read', 'refund:approve')
   @RequireRecentAuth()
   async resolveLine(
     @Req() req: AuthenticatedRequest,
@@ -191,7 +207,7 @@ export class FinanceController {
 
   @Post('settlements/:id/reconcile')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @RequirePermissions('finance:read')
+  @RequirePermissions('finance:read', 'refund:approve')
   @RequireRecentAuth()
   async reconcile(
     @Req() req: AuthenticatedRequest,
@@ -207,7 +223,7 @@ export class FinanceController {
 
   @Post('settlements/:id/correct')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @RequirePermissions('finance:read')
+  @RequirePermissions('finance:read', 'refund:approve')
   @RequireRecentAuth()
   async correct(
     @Req() req: AuthenticatedRequest,

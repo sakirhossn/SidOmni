@@ -13,6 +13,7 @@ import {
 import { API_ERROR_CODES } from '@sidomni/shared';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
+import { parseOptionalUuid } from '../../common/validation';
 import { RequirePermissions } from '../../security/decorators';
 import { PosService } from './pos.service';
 
@@ -81,7 +82,7 @@ export class PosController {
   @Get('sessions')
   @RequirePermissions('pos:operate')
   async sessions(@Req() req: AuthenticatedRequest, @Query('registerId') registerId?: string) {
-    return this.pos.listSessions(getAuthContext(req), registerId || undefined);
+    return this.pos.listSessions(getAuthContext(req), parseOptionalUuid(registerId, 'registerId'));
   }
 
   @Post('sessions/open')
@@ -144,6 +145,6 @@ export class PosController {
   @Get('sales')
   @RequirePermissions('pos:operate')
   async sales(@Req() req: AuthenticatedRequest, @Query('sessionId') sessionId?: string): Promise<unknown> {
-    return this.pos.listSales(getAuthContext(req), sessionId || undefined);
+    return this.pos.listSales(getAuthContext(req), parseOptionalUuid(sessionId, 'sessionId'));
   }
 }

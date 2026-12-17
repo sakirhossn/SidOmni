@@ -52,7 +52,7 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className="rounded-[12px] border border-[var(--color-error)] bg-[#FEF2F2] dark:bg-[var(--color-error-bg)] p-4 text-[#991B1B] dark:text-[var(--color-error)]"
+      className="rounded-[12px] border border-[var(--color-error)] bg-[var(--color-error-bg)] p-4 text-[var(--color-error-text)]"
     >
       <div className="flex items-start gap-3">
         <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />

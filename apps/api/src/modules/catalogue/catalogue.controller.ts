@@ -19,7 +19,13 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
 import { RequirePermissions } from '../../security/decorators';
+import { parseOptionalEnum, parseOptionalUuid } from '../../common/validation';
 import { CatalogueService } from './catalogue.service';
+
+const PRODUCT_STATUSES = ['ACTIVE', 'INACTIVE', 'ARCHIVED'] as const;
+const PRODUCT_TYPES = ['SIMPLE', 'VARIABLE', 'BUNDLE'] as const;
+const PRODUCT_SORT_BY = ['name', 'createdAt', 'updatedAt'] as const;
+const SORT_DIRS = ['asc', 'desc'] as const;
 
 const categorySchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -221,12 +227,12 @@ export class CatalogueController {
       page,
       limit,
       q,
-      status,
-      productType,
-      categoryId,
-      brandId,
-      sortBy,
-      sortDir,
+      status: parseOptionalEnum(status, PRODUCT_STATUSES, 'status'),
+      productType: parseOptionalEnum(productType, PRODUCT_TYPES, 'productType'),
+      categoryId: parseOptionalUuid(categoryId, 'categoryId'),
+      brandId: parseOptionalUuid(brandId, 'brandId'),
+      sortBy: parseOptionalEnum(sortBy, PRODUCT_SORT_BY, 'sortBy'),
+      sortDir: parseOptionalEnum(sortDir, SORT_DIRS, 'sortDir'),
     });
   }
 
@@ -349,8 +355,12 @@ export class CatalogueController {
     @Query('heightMm') heightMm?: string,
     @Query('includeText') includeText?: string,
   ) {
+    const parsedHeight = heightMm !== undefined && heightMm.trim() !== '' ? Number(heightMm) : undefined;
+    if (parsedHeight !== undefined && !Number.isFinite(parsedHeight)) {
+      throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'heightMm must be a valid number' });
+    }
     const svg = await this.catalogueService.renderBarcodeSvg(getAuthContext(req), barcodeId, {
-      heightMm: heightMm ? Number(heightMm) : undefined,
+      heightMm: parsedHeight,
       includeText: includeText !== 'false',
     });
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
@@ -386,7 +396,11 @@ export class CatalogueController {
     @Req() req: AuthenticatedRequest,
     @Query('locationId') locationId?: string,
   ): Promise<unknown> {
-    return this.catalogueService.getBundleAvailability(getAuthContext(req), bundleVariantId, locationId);
+    return this.catalogueService.getBundleAvailability(
+      getAuthContext(req),
+      bundleVariantId,
+      parseOptionalUuid(locationId, 'locationId'),
+    );
   }
 
   // --- Product Images ---

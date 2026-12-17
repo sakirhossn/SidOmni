@@ -15,6 +15,7 @@ import { API_ERROR_CODES } from '@sidomni/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
+import { parseOptionalEnum, parseOptionalUuid } from '../../common/validation';
 import { RequirePermissions } from '../../security/decorators';
 import { ImportsService, type ImportType } from './imports.service';
 
@@ -144,9 +145,9 @@ export class ImportsController {
     }
     const format = formatRaw === 'xlsx' ? 'xlsx' : 'csv';
     const file = await this.importsService.exportRecords(getAuthContext(req), type, format, {
-      locationId,
+      locationId: parseOptionalUuid(locationId, 'locationId'),
       q,
-      status,
+      status: parseOptionalEnum(status, ['ACTIVE', 'INACTIVE', 'ARCHIVED'] as const, 'status'),
       lowStockOnly: lowStockOnly === 'true',
     });
     res.setHeader('Content-Type', file.mimeType);
@@ -172,7 +173,7 @@ export class ImportsController {
     }
     const format = formatRaw === 'xlsx' ? 'xlsx' : 'csv';
     return this.importsService.createExportJob(getAuthContext(req), type, format, {
-      locationId,
+      locationId: parseOptionalUuid(locationId, 'locationId'),
       q,
       lowStockOnly: lowStockOnly === 'true',
     });

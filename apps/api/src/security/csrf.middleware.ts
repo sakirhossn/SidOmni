@@ -45,7 +45,13 @@ export class CsrfMiddleware implements NestMiddleware {
       return;
     }
 
-    const secret = process.env.CSRF_SECRET ?? '';
+    const secret = process.env.CSRF_SECRET;
+    if (!secret) {
+      throw new ForbiddenException({
+        errorCode: API_ERROR_CODES.CSRF_INVALID,
+        message: 'CSRF protection misconfigured',
+      });
+    }
     const cookieToken = cookies?.[CSRF_COOKIE_NAME];
     const headerToken = req.header('x-csrf-token');
 

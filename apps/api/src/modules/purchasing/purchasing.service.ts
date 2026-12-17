@@ -571,6 +571,12 @@ export class PurchasingService {
 
         // Validate variants and bins belong to organization & location
         for (const it of input.items) {
+          if (!input.purchaseOrderId && it.poItemId) {
+            throw new BadRequestException({
+              errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+              message: 'poItemId cannot be specified on a non-PO goods receipt note',
+            });
+          }
           const variant = await tx.productVariant.findFirst({
             where: { id: it.variantId, organizationId: auth.organizationId },
             select: { id: true },
@@ -691,7 +697,7 @@ export class PurchasingService {
             receivedByUserId: auth.userId,
             items: {
               create: input.items.map((it) => ({
-                poItemId: it.poItemId ?? null,
+                poItemId: input.purchaseOrderId ? (it.poItemId ?? null) : null,
                 variantId: it.variantId,
                 binId: it.binId ?? null,
                 receivedQty: it.receivedQty,

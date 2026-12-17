@@ -89,7 +89,8 @@ export function normalizeMeeshoOrderRow(raw: Record<string, string>, rowNumber: 
     'discounted_price',
   );
   const unitPricePaise = parseMoneyToPaise(discountedPriceStr || listedPriceStr || '0');
-  const listedPaise = parseMoneyToPaise(listedPriceStr || discountedPriceStr || '0');
+  const rawListedPaise = parseMoneyToPaise(listedPriceStr || discountedPriceStr || '0');
+  const listedPaise = Math.max(rawListedPaise, unitPricePaise);
   const discountPaise = Math.max(0, (listedPaise - unitPricePaise) * qtyRaw);
 
   const statusRaw = getCol('Reason for Credit Entry', 'Order Status', 'status', 'Status').toUpperCase();
@@ -160,7 +161,14 @@ export function normalizeMeeshoOrderRow(raw: Record<string, string>, rowNumber: 
     updatedAt: parsedDate,
   };
 
-  validateProviderData(normalizedOrderSchema, norm, 'MEESHO');
+  try {
+    validateProviderData(normalizedOrderSchema, norm, 'MEESHO');
+  } catch (err) {
+    return {
+      valid: false,
+      error: err instanceof Error ? err.message : 'Invalid Meesho order row',
+    };
+  }
   return {
     valid: true,
     order: norm,

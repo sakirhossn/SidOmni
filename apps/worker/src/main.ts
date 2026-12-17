@@ -340,41 +340,57 @@ export async function recoverAbandonedOutboxJobs(
       }
     });
 
-    // 2. Recover eligible abandoned/undispatched jobs
+    // 2. Atomically claim & mark eligible abandoned/undispatched jobs
     const candidates = await runInTenantTransaction(prisma, org.id, async (tx) => {
       return tx.$queryRaw<Array<{ id: string; created_by_user_id: string }>>`
-        SELECT id, created_by_user_id
-        FROM public.import_jobs
-        WHERE organization_id = ${org.id}::uuid
-          AND (
-            (status = 'QUEUED' AND outbox_dispatched_at IS NULL AND created_at < NOW() - INTERVAL '5 seconds')
-            OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '2 minutes')
-          )
-          AND outbox_attempts < 5
-        ORDER BY created_at ASC
-        LIMIT 20
+        WITH picked AS (
+          SELECT id
+          FROM public.import_jobs
+          WHERE organization_id = ${org.id}::uuid
+            AND (
+              (status = 'QUEUED' AND outbox_dispatched_at IS NULL AND created_at < NOW() - INTERVAL '5 seconds')
+              OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '2 minutes')
+            )
+            AND outbox_attempts < 5
+          ORDER BY created_at ASC
+          LIMIT 20
+          FOR UPDATE SKIP LOCKED
+        )
+        UPDATE public.import_jobs j
+        SET outbox_dispatched_at = NOW(), outbox_attempts = j.outbox_attempts + 1
+        FROM picked
+        WHERE j.id = picked.id
+        RETURNING j.id, j.created_by_user_id
       `;
     });
 
     for (const c of candidates) {
-      await boss.send('import.execute', {
-        organizationId: org.id,
-        jobId: c.id,
-        actorUserId: c.created_by_user_id,
-      });
-      await runInTenantTransaction(prisma, org.id, async (tx) => {
-        await tx.$executeRaw`
-          UPDATE public.import_jobs
-          SET outbox_dispatched_at = NOW(), outbox_attempts = outbox_attempts + 1
-          WHERE id = ${c.id}::uuid AND organization_id = ${org.id}::uuid
-        `;
-      });
-      recovered++;
-      logStructured('info', 'Recovered abandoned/undispatched import job', {
-        organizationId: org.id,
-        jobId: c.id,
-        workerId,
-      });
+      try {
+        await boss.send(
+          'import.execute',
+          {
+            organizationId: org.id,
+            jobId: c.id,
+            actorUserId: c.created_by_user_id,
+          },
+          { singletonKey: c.id },
+        );
+        recovered++;
+        logStructured('info', 'Recovered abandoned/undispatched import job', {
+          organizationId: org.id,
+          jobId: c.id,
+          workerId,
+        });
+      } catch (sendErr) {
+        await runInTenantTransaction(prisma, org.id, async (tx) => {
+          await tx.$executeRaw`
+            UPDATE public.import_jobs
+            SET outbox_dispatched_at = NULL
+            WHERE id = ${c.id}::uuid AND organization_id = ${org.id}::uuid
+          `;
+        }).catch(() => undefined);
+        throw sendErr;
+      }
     }
   }
   return recovered;
@@ -533,7 +549,6 @@ async function bootstrap(): Promise<void> {
   const boss = new PgBoss({
     connectionString: env.DATABASE_URL,
     createSchema: false,
-    ...DEFAULT_JOB_RETRY_OPTIONS,
   });
 
   (boss as unknown as { on(event: string, listener: (err: Error) => void): void }).on(
@@ -544,31 +559,42 @@ async function bootstrap(): Promise<void> {
   );
 
   const workerId = `worker-${hostname()}-${String(process.pid)}`;
-  await boss.start();
-  await boss.createQueue('import.execute');
-  await boss.createQueue('channel.sync');
-  await boss.work<ImportWorkerPayload>('import.execute', async (jobs) => {
-    for (const job of jobs) {
-      const res = await processQueuedImportJob(prisma, job.data, workerId, job.id);
-      logStructured('info', 'Processed tenant-scoped import job', {
-        organizationId: job.data.organizationId,
-        jobId: job.data.jobId,
-        ...res,
-      });
-    }
-  });
-  await boss.work<{ organizationId: string; jobId: string }>('channel.sync', async (jobs) => {
-    for (const job of jobs) {
-      const res = await processChannelSyncJob(prisma, job.data, workerId, job.id);
-      logStructured('info', 'Processed tenant-scoped channel sync job', {
-        organizationId: job.data.organizationId,
-        jobId: job.data.jobId,
-        ...res,
-      });
-    }
-  });
+  let activeJobs = 0;
+  let shuttingDown = false;
 
-  const activeJobs = 0;
+  await boss.start();
+  await boss.createQueue('import.execute', DEFAULT_JOB_RETRY_OPTIONS);
+  await boss.createQueue('channel.sync', { expireInSeconds: 300 });
+  await boss.work<ImportWorkerPayload>('import.execute', { batchSize: 10 }, async (jobs) => {
+    for (const job of jobs) {
+      activeJobs++;
+      try {
+        const res = await processQueuedImportJob(prisma, job.data, workerId, job.id);
+        logStructured('info', 'Processed tenant-scoped import job', {
+          organizationId: job.data.organizationId,
+          jobId: job.data.jobId,
+          ...res,
+        });
+      } finally {
+        activeJobs--;
+      }
+    }
+  });
+  await boss.work<{ organizationId: string; jobId: string }>('channel.sync', { batchSize: 10 }, async (jobs) => {
+    for (const job of jobs) {
+      activeJobs++;
+      try {
+        const res = await processChannelSyncJob(prisma, job.data, workerId, job.id);
+        logStructured('info', 'Processed tenant-scoped channel sync job', {
+          organizationId: job.data.organizationId,
+          jobId: job.data.jobId,
+          ...res,
+        });
+      } finally {
+        activeJobs--;
+      }
+    }
+  });
 
   const writeHeartbeat = async (status: 'HEALTHY' | 'STOPPING') => {
     try {
@@ -590,6 +616,7 @@ async function bootstrap(): Promise<void> {
   }, env.WORKER_HEARTBEAT_INTERVAL_MS);
 
   const recoveryTimer = setInterval(() => {
+    if (shuttingDown) return;
     void recoverAbandonedOutboxJobs(prisma, boss, workerId).catch((err: unknown) => {
       logStructured('warn', 'Outbox recovery poll failed', {
         error: err instanceof Error ? err.message : String(err),
@@ -603,6 +630,7 @@ async function bootstrap(): Promise<void> {
   }, 10_000);
 
   const expiryTimer = setInterval(() => {
+    if (shuttingDown) return;
     void releaseExpiredOrderReservations(prisma, workerId).catch((err: unknown) => {
       logStructured('warn', 'Reservation expiry sweep failed', {
         error: err instanceof Error ? err.message : String(err),
@@ -611,6 +639,7 @@ async function bootstrap(): Promise<void> {
   }, 30_000);
 
   const reconcileTimer = setInterval(() => {
+    if (shuttingDown) return;
     void scheduleChannelReconciliation(prisma, boss, workerId).catch((err: unknown) => {
       logStructured('warn', 'Scheduled channel reconciliation failed', {
         error: err instanceof Error ? err.message : String(err),
@@ -625,6 +654,8 @@ async function bootstrap(): Promise<void> {
   });
 
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logStructured('info', 'Shutdown signal received', { signal, workerId });
     clearInterval(heartbeatTimer);
     clearInterval(recoveryTimer);

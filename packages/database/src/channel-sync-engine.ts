@@ -13,7 +13,6 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { hasPermission, type RoleCode } from '@sidomni/shared';
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  DomainError,
   computeVariantAvailableToSellInTx,
   resolveAuthorizedLocationScope,
 } from './inventory-core';
@@ -427,65 +426,64 @@ export async function ingestNormalizedChannelOrderInTx(
     for (const oi of order.items) {
       const qtyToReserve = oi.quantity - oi.shippedQty - oi.cancelledQty;
       if (qtyToReserve <= 0) continue;
+      let reserved = false;
+      let resErrMsg = 'Insufficient stock for channel reservation';
+      await tx.$executeRaw`SAVEPOINT sp_ch_res`;
       try {
-        await tx.$executeRaw`SAVEPOINT sp_ch_res`;
-        try {
-          await reserveOrderItemInTx(tx, {
-            organizationId,
-            orderId: order.id,
-            orderNumber,
-            item: oi,
-            locationId: account.defaultLocationId,
-            actorUserId,
-            actorRole,
-            idempotencyPrefix: 'ch-res',
-            idempotencySeed: account.id,
-            correlationId,
-            reason: `Channel reserve for ${orderNumber}`,
-            systemInternal: true,
-          });
-          await tx.$executeRaw`RELEASE SAVEPOINT sp_ch_res`;
-        } catch (resErr) {
-          await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_ch_res`;
-          allReserved = false;
-          shortageExceptionCount++;
-          const msg = resErr instanceof Error ? resErr.message : 'Insufficient stock for channel reservation';
-          await tx.channelOrderException.upsert({
-            where: {
-              organizationId_channelAccountId_externalOrderId_externalSku: {
-                organizationId,
-                channelAccountId: account.id,
-                externalOrderId: normOrder.externalOrderId,
-                externalSku: oi.skuSnapshot,
-              },
-            },
-            update: {
-              exceptionType: 'STOCK_SHORTAGE',
-              reason: msg,
-              payloadJson: normOrder as unknown as Prisma.InputJsonValue,
-              status: 'OPEN',
-              resolvedOrderId: order.id,
-            },
-            create: {
+        await reserveOrderItemInTx(tx, {
+          organizationId,
+          orderId: order.id,
+          orderNumber,
+          item: oi,
+          locationId: account.defaultLocationId,
+          actorUserId,
+          actorRole,
+          idempotencyPrefix: 'ch-res',
+          idempotencySeed: account.id,
+          correlationId,
+          reason: `Channel reserve for ${orderNumber}`,
+          systemInternal: true,
+        });
+        await tx.$executeRaw`RELEASE SAVEPOINT sp_ch_res`;
+        reserved = true;
+      } catch (resErr) {
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_ch_res`;
+        await tx.$executeRaw`RELEASE SAVEPOINT sp_ch_res`;
+        if (resErr instanceof Error) {
+          resErrMsg = resErr.message;
+        }
+      }
+      if (!reserved) {
+        allReserved = false;
+        shortageExceptionCount++;
+        await tx.channelOrderException.upsert({
+          where: {
+            organizationId_channelAccountId_externalOrderId_externalSku: {
               organizationId,
               channelAccountId: account.id,
               externalOrderId: normOrder.externalOrderId,
               externalSku: oi.skuSnapshot,
-              exceptionType: 'STOCK_SHORTAGE',
-              reason: msg,
-              payloadJson: normOrder as unknown as Prisma.InputJsonValue,
-              status: 'OPEN',
-              resolvedOrderId: order.id,
             },
-          });
-        }
-      } catch (err) {
-        if (err instanceof DomainError) {
-          allReserved = false;
-          shortageExceptionCount++;
-        } else {
-          throw err;
-        }
+          },
+          update: {
+            exceptionType: 'STOCK_SHORTAGE',
+            reason: resErrMsg,
+            payloadJson: normOrder as unknown as Prisma.InputJsonValue,
+            status: 'OPEN',
+            resolvedOrderId: order.id,
+          },
+          create: {
+            organizationId,
+            channelAccountId: account.id,
+            externalOrderId: normOrder.externalOrderId,
+            externalSku: oi.skuSnapshot,
+            exceptionType: 'STOCK_SHORTAGE',
+            reason: resErrMsg,
+            payloadJson: normOrder as unknown as Prisma.InputJsonValue,
+            status: 'OPEN',
+            resolvedOrderId: order.id,
+          },
+        });
       }
     }
     if (allReserved && !isPartiallyFulfilled) {
@@ -529,7 +527,7 @@ export async function executeChannelSyncJob(
         AND organization_id = ${organizationId}::uuid
         AND (
           status = 'QUEUED'
-          OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '2 minutes')
+          OR (status = 'PROCESSING' AND claimed_at < NOW() - INTERVAL '5 minutes')
         )
         AND (next_retry_at IS NULL OR next_retry_at <= NOW())
       RETURNING id, channel_account_id, job_type, attempts, max_attempts, payload_json, created_by_user_id, expected_credential_revision
@@ -632,6 +630,9 @@ export async function executeChannelSyncJob(
       let lastCursor: string | null = acct.ordersCursor;
 
       do {
+        await runInTenantTransaction(prisma, organizationId, async (tx) => {
+          await assertAndRenewLease(tx, organizationId, claimed.id, workerId, leaseToken);
+        });
         const page = await adapter.fetchOrders(ctx, { since, cursor, limit: 100 });
         await runInTenantTransaction(prisma, organizationId, async (tx) => {
           await assertAndRenewLease(tx, organizationId, claimed.id, workerId, leaseToken);
@@ -664,7 +665,18 @@ export async function executeChannelSyncJob(
             else if (res.outcome === 'SKIPPED') counts.skipped++;
             else counts.failed += res.exceptionCount;
           }
-          if (page.nextCursor) lastCursor = page.nextCursor;
+          if (page.nextCursor) {
+            lastCursor = page.nextCursor;
+            await tx.channelAccount.updateMany({
+              where: {
+                id: acct.id,
+                organizationId,
+                credentialRevision: acct.credentialRevision,
+                status: { notIn: ['REVOKED', 'DISCONNECTED', 'PAUSED', 'API_ACCESS_PENDING', 'FILE_BASED'] },
+              },
+              data: { ordersCursor: lastCursor, syncCursor: lastCursor },
+            });
+          }
         });
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
@@ -692,6 +704,9 @@ export async function executeChannelSyncJob(
       let cursor: string | undefined = undefined;
       let lastCursor: string | null = acct.catalogueCursor;
       do {
+        await runInTenantTransaction(prisma, organizationId, async (tx) => {
+          await assertAndRenewLease(tx, organizationId, claimed.id, workerId, leaseToken);
+        });
         const page = await adapter.fetchListings(ctx, { cursor, limit: 100 });
         await runInTenantTransaction(prisma, organizationId, async (tx) => {
           await assertAndRenewLease(tx, organizationId, claimed.id, workerId, leaseToken);
@@ -777,7 +792,18 @@ export async function executeChannelSyncJob(
             if (existingMap) counts.updated++;
             else counts.imported++;
           }
-          if (page.nextCursor) lastCursor = page.nextCursor;
+          if (page.nextCursor) {
+            lastCursor = page.nextCursor;
+            await tx.channelAccount.updateMany({
+              where: {
+                id: acct.id,
+                organizationId,
+                credentialRevision: acct.credentialRevision,
+                status: { notIn: ['REVOKED', 'DISCONNECTED', 'PAUSED', 'API_ACCESS_PENDING', 'FILE_BASED'] },
+              },
+              data: { catalogueCursor: lastCursor, syncCursor: lastCursor },
+            });
+          }
         });
         cursor = page.nextCursor ?? undefined;
       } while (cursor);

@@ -143,6 +143,13 @@ export class PosService {
     }
     try {
       const data = await this.prisma.runInTenant(auth.organizationId, async (tx) => {
+        // Serialize concurrent openSession attempts on the same register
+        await tx.$queryRaw`
+          SELECT id FROM public.pos_registers
+          WHERE id = ${input.registerId}::uuid
+            AND organization_id = ${auth.organizationId}::uuid
+          FOR UPDATE
+        `;
         const reg = await tx.posRegister.findFirst({
           where: { id: input.registerId, organizationId: auth.organizationId, isActive: true },
         });

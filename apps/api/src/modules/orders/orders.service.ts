@@ -24,7 +24,7 @@ import {
 } from '@sidomni/database';
 import { API_ERROR_CODES, hasPermission } from '@sidomni/shared';
 import type { PgBoss } from 'pg-boss';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { QueueService } from '../../common/queue.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthContext } from '../../security/auth.guard';
@@ -1639,10 +1639,18 @@ export class OrdersService {
           const restockQty = insp ? insp.restockQty : ret.disposition === 'RESTOCK' ? ri.quantity : 0;
           const damagedQty = insp ? insp.damagedQty : ret.disposition === 'DAMAGED' ? ri.quantity : 0;
           const rejectedQty = insp ? insp.rejectedQty : 0;
-          if (restockQty + damagedQty + rejectedQty !== ri.quantity) {
+          if (
+            !Number.isInteger(restockQty) ||
+            !Number.isInteger(damagedQty) ||
+            !Number.isInteger(rejectedQty) ||
+            restockQty < 0 ||
+            damagedQty < 0 ||
+            rejectedQty < 0 ||
+            restockQty + damagedQty + rejectedQty !== ri.quantity
+          ) {
             throw new BadRequestException({
               errorCode: API_ERROR_CODES.VALIDATION_ERROR,
-              message: `restockQty + damagedQty + rejectedQty must equal returned quantity (${String(ri.quantity)})`,
+              message: `restockQty, damagedQty, and rejectedQty must be non-negative integers summing to returned quantity (${String(ri.quantity)})`,
             });
           }
           const stockInQty = restockQty + damagedQty;
@@ -2841,6 +2849,17 @@ export class OrdersService {
       const extId = (row.external_order_id ?? '').trim();
       const rawChannel = (row.channel_code ?? 'DIRECT').trim().toUpperCase() || 'DIRECT';
 
+      const formulaCell = Object.entries(row).find(([, v]) => /^[=+\-@\t\r]/.test(v));
+      if (formulaCell) {
+        errors.push({
+          rowNumber,
+          externalOrderId: extId,
+          channelCode: rawChannel,
+          message: `Formula prefix characters (=, +, -, @) are not allowed in '${formulaCell[0]}'`,
+        });
+        continue;
+      }
+
       if (!extId) {
         errors.push({ rowNumber, externalOrderId: '', channelCode: rawChannel, message: 'Missing external_order_id' });
         continue;
@@ -3129,7 +3148,7 @@ export class OrdersService {
           });
         }
 
-        const orderNumber = `RPL-${Date.now().toString(36).toUpperCase()}-${String(Math.floor(Math.random() * 900 + 100))}`;
+        const orderNumber = `RPL-${Date.now().toString(36).toUpperCase()}-${String(randomInt(100, 1000))}`;
         const replacement = await tx.order.create({
           data: {
             organizationId: auth.organizationId,

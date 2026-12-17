@@ -148,3 +148,31 @@ jobs:
         env:
           DATABASE_URL: postgresql://sidomni_app:CHANGE_ME_APP_PASSWORD@localhost:5432/sidomni_dev?schema=public
         run: pnpm db:rls:verify
+
+  e2e-accessibility:
+    name: Playwright E2E & Accessibility (WCAG 2.2 AA)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.16.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - name: Build Web App with Synthetic Public Config
+        env:
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          NEXT_PUBLIC_API_URL: http://localhost:3001
+          NEXT_PUBLIC_SUPABASE_URL: https://synthetic.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-anon-key-for-ci
+        run: pnpm --filter @sidomni/shared build && pnpm --filter @sidomni/web build
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run Playwright E2E & Axe-Core Tests
+        run: pnpm exec playwright test tests/e2e/shell-and-a11y.spec.ts

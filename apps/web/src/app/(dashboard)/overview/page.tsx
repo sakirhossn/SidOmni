@@ -240,7 +240,6 @@ export default function OverviewPage() {
             />
           ) : (
             <DataTableWrapper label="Recent orders">
-              <table className="w-full border-collapse text-left">
                 <thead>
                   <tr className="border-b border-[var(--color-border)]">
                     <TableHeadCell>Order #</TableHeadCell>
@@ -267,7 +266,6 @@ export default function OverviewPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
             </DataTableWrapper>
           )}
         </Card>

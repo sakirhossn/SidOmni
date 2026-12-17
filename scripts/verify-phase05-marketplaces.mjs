@@ -293,6 +293,12 @@ async function waitForJob(channelsSvc, auth, accountId, jobId, expectedStatuses,
 
 async function main() {
   loadEnvLocal();
+  if (process.env.TEST_DATABASE_URL) {
+    process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  }
+  if (process.env.TEST_DIRECT_DATABASE_URL) {
+    process.env.DIRECT_DATABASE_URL = process.env.TEST_DIRECT_DATABASE_URL;
+  }
   process.env.ALLOW_INSECURE_LOCALHOST_FOR_TEST = 'true';
 
   const ts = Date.now();
@@ -785,6 +791,12 @@ const { QueueService } = require(path.resolve('apps/api/dist/common/queue.servic
     if (workerProc && !workerProc.killed) workerProc.kill('SIGKILL');
     await mock.close();
     await migrator.query(`DELETE FROM public.organizations WHERE id IN ($1, $2)`, [orgAId, orgBId]).catch(() => undefined);
+    const appCleanup = new Client({ connectionString: process.env.DATABASE_URL });
+    await appCleanup.connect().catch(() => undefined);
+    await appCleanup
+      .query(`DELETE FROM pgboss.job WHERE data->>'organizationId' IN ($1, $2)`, [orgAId, orgBId])
+      .catch(() => undefined);
+    await appCleanup.end().catch(() => undefined);
     await migrator.end();
   }
 }

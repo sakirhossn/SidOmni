@@ -54,7 +54,7 @@ SidOmni/
 │   ├── api/                    # NestJS modular monolith REST API (/api/v1)
 │   └── worker/                 # Standalone pg-boss background worker & scheduled sweeps
 ├── packages/
-│   ├── database/               # Prisma schema, 18 SQL migrations, RLS & role verification
+│   ├── database/               # Prisma schema, 19 SQL migrations, RLS & role verification
 │   ├── channel-adapters/       # Capability-declared Shopify, Amazon SP-API, Flipkart & Meesho adapters
 │   ├── shared/                 # Zod env validation, RBAC matrix, INR paise math, canonical hashing
 │   └── config/                 # Shared strict TypeScript & ESLint flat configs

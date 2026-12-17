@@ -16,6 +16,8 @@ import {
   type WebhookVerificationResult,
 } from '../contracts';
 import {
+  AMAZON_LWA_HOSTS,
+  AMAZON_SP_API_HOSTS,
   RateLimitedError,
   SsrfBlockedError,
   isLocalhostTestAllowed,
@@ -128,6 +130,7 @@ export class AmazonAdapter implements ChannelAdapter {
       body,
       timeoutMs: ctx.timeoutMs,
       allowInsecureLocalhostForTest: ctx.allowInsecureLocalhostForTest,
+      allowedHosts: AMAZON_LWA_HOSTS,
     });
 
     if (res.status === 400 || res.status === 401 || res.status === 403) {
@@ -156,35 +159,42 @@ export class AmazonAdapter implements ChannelAdapter {
     const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
 
     return withRateLimitBackoff(async () => {
-      const accessToken = await this.getLwaAccessToken(ctx);
-      const res = await safeChannelFetch(url, {
-        method,
-        headers: {
-          'x-amz-access-token': accessToken,
-          Accept: 'application/json',
-          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-        timeoutMs: ctx.timeoutMs,
-        allowInsecureLocalhostForTest: ctx.allowInsecureLocalhostForTest,
-      });
+      for (let authAttempt = 0; authAttempt < 2; authAttempt++) {
+        const accessToken = await this.getLwaAccessToken(ctx);
+        const res = await safeChannelFetch(url, {
+          method,
+          headers: {
+            'x-amz-access-token': accessToken,
+            Accept: 'application/json',
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          timeoutMs: ctx.timeoutMs,
+          allowInsecureLocalhostForTest: ctx.allowInsecureLocalhostForTest,
+          allowedHosts: AMAZON_SP_API_HOSTS,
+        });
 
-      if (res.status === 429 || res.status === 503) {
-        const retryAfter = Number(res.headers.get('Retry-After') ?? '2') || 2;
-        throw new RateLimitedError(retryAfter, `Amazon SP-API throttled (${String(res.status)})`);
+        if (res.status === 429 || res.status === 503) {
+          const retryAfter = Number(res.headers.get('Retry-After') ?? '2') || 2;
+          throw new RateLimitedError(retryAfter, `Amazon SP-API throttled (${String(res.status)})`);
+        }
+        if (res.status === 401 || res.status === 403) {
+          clearAmazonTokenCache(ctx.accountId);
+          if (authAttempt === 0) {
+            continue;
+          }
+          throw new Error(`AUTH_EXPIRED: Amazon SP-API unauthorized (${String(res.status)})`);
+        }
+        if (!res.ok) {
+          throw new Error(`Amazon SP-API HTTP ${String(res.status)}`);
+        }
+        const json = (await res.json()) as { errors?: Array<{ code?: string; message?: string }> } & T;
+        if (Array.isArray(json.errors) && json.errors.length > 0) {
+          throw new ProviderSchemaError('AMAZON', json.errors[0]?.message ?? 'SP-API returned errors');
+        }
+        return json;
       }
-      if (res.status === 401 || res.status === 403) {
-        clearAmazonTokenCache(ctx.accountId);
-        throw new Error(`AUTH_EXPIRED: Amazon SP-API unauthorized (${String(res.status)})`);
-      }
-      if (!res.ok) {
-        throw new Error(`Amazon SP-API HTTP ${String(res.status)}`);
-      }
-      const json = (await res.json()) as { errors?: Array<{ code?: string; message?: string }> } & T;
-      if (Array.isArray(json.errors) && json.errors.length > 0) {
-        throw new ProviderSchemaError('AMAZON', json.errors[0]?.message ?? 'SP-API returned errors');
-      }
-      return json;
+      throw new Error('AUTH_EXPIRED: Amazon SP-API unauthorized');
     });
   }
 

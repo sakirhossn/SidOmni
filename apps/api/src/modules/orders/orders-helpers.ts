@@ -94,16 +94,6 @@ export function computeOmsPayloadHash(operation: string, payload: unknown): stri
   return `v2:${createHash('sha256').update(canonical).digest('hex').slice(0, 61)}`;
 }
 
-export function matchesOmsPayloadHash(storedHash: string, operation: string, payload: unknown): boolean {
-  const canonical = serializeCanonicalPayload(operation, payload);
-  const digest = createHash('sha256').update(canonical).digest('hex');
-  if (storedHash.startsWith('v2:')) {
-    return storedHash === `v2:${digest.slice(0, 61)}`;
-  }
-  // Backward compatibility for pre-v2 64-hex hashes computed with recursive canonicalization
-  return storedHash === digest;
-}
-
 export { deriveSubKey } from '@sidomni/database';
 
 export function serializeBigInts<T>(obj: T): T {

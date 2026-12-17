@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
@@ -12,11 +11,11 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { API_ERROR_CODES } from '@sidomni/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
 import { RequirePermissions, RequireRecentAuth } from '../../security/decorators';
+import { parseBody, parseOptionalEnum } from '../../common/validation';
 import { OrdersService } from './orders.service';
 
 const createCustomerSchema = z.object({
@@ -143,22 +142,51 @@ const optionalIdempotencySchema = z
   })
   .optional();
 
+const receiveReturnSchema = z
+  .object({
+    idempotencyKey: z.string().trim().min(4).max(128).optional(),
+    inspectionNotes: z.string().trim().max(1000).optional(),
+    items: z
+      .array(
+        z.object({
+          returnItemId: z.uuid(),
+          restockQty: z.number().int().min(0).max(100_000),
+          damagedQty: z.number().int().min(0).max(100_000),
+          rejectedQty: z.number().int().min(0).max(100_000),
+          condition: z.enum(['GOOD', 'DAMAGED', 'REJECTED']).optional(),
+        }),
+      )
+      .min(1)
+      .max(200)
+      .optional(),
+  })
+  .optional();
+
 const bulkImportOrdersSchema = z.object({
   base64Data: z.string().min(4).max(8_000_000),
   idempotencyKey: z.string().trim().min(4).max(128),
 });
 
-function parseBody<T>(schema: z.ZodType<T>, raw: unknown): T {
-  const res = schema.safeParse(raw);
-  if (!res.success) {
-    throw new BadRequestException({
-      errorCode: API_ERROR_CODES.VALIDATION_ERROR,
-      message: res.error.issues[0]?.message ?? 'Validation failed',
-      details: res.error.issues,
-    });
-  }
-  return res.data;
-}
+const ORDER_STATUSES = [
+  'DRAFT',
+  'CONFIRMED',
+  'ALLOCATED',
+  'PARTIALLY_SHIPPED',
+  'SHIPPED',
+  'DELIVERED',
+  'CANCELLED',
+  'RETURN_REQUESTED',
+  'RETURNED',
+] as const;
+const ORDER_SOURCE_TYPES = ['MANUAL', 'LOCAL_SHOP', 'WHOLESALE', 'WEBSITE', 'MARKETPLACE', 'BULK_IMPORT'] as const;
+const ORDER_CHANNEL_CODES = ['DIRECT', 'LOCAL_SHOP', 'WHOLESALE', 'SHOPIFY', 'WOOCOMMERCE', 'CUSTOM_WEB', 'AMAZON', 'FLIPKART', 'MEESHO'] as const;
+
+const createReplacementOrderSchema = z
+  .object({
+    locationId: z.uuid().optional(),
+    idempotencyKey: z.string().trim().min(4).max(128).optional(),
+  })
+  .optional();
 
 @Controller('orders')
 export class OrdersController {
@@ -209,9 +237,9 @@ export class OrdersController {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
       q,
-      status,
-      sourceType,
-      channelCode,
+      status: parseOptionalEnum(status, ORDER_STATUSES, 'status'),
+      sourceType: parseOptionalEnum(sourceType, ORDER_SOURCE_TYPES, 'sourceType'),
+      channelCode: parseOptionalEnum(channelCode, ORDER_CHANNEL_CODES, 'channelCode'),
     });
   }
 
@@ -298,23 +326,13 @@ export class OrdersController {
     @Param('returnId', new ParseUUIDPipe()) returnId: string,
     @Body() body: unknown,
   ) {
-    const parsed = optionalIdempotencySchema.safeParse(body);
-    const b = (body && typeof body === 'object' ? body : {}) as {
-      inspectionNotes?: string;
-      items?: Array<{
-        returnItemId: string;
-        restockQty: number;
-        damagedQty: number;
-        rejectedQty: number;
-        condition?: 'GOOD' | 'DAMAGED' | 'REJECTED';
-      }>;
-    };
+    const parsed = parseBody(receiveReturnSchema, body);
     return this.orders.approveAndReceiveReturn(
       getAuthContext(req),
       returnId,
       req.correlationId ?? '',
-      parsed.success ? parsed.data?.idempotencyKey : undefined,
-      b.items ? { inspectionNotes: b.inspectionNotes, items: b.items } : undefined,
+      parsed?.idempotencyKey,
+      parsed?.items ? { inspectionNotes: parsed.inspectionNotes, items: parsed.items } : undefined,
     );
   }
 
@@ -416,16 +434,13 @@ export class OrdersController {
     @Param('returnId', new ParseUUIDPipe()) returnId: string,
     @Body() body: unknown,
   ) {
-    const raw = (body && typeof body === 'object' ? body : {}) as {
-      locationId?: unknown;
-      idempotencyKey?: unknown;
-    };
+    const parsed = parseBody(createReplacementOrderSchema, body);
     return this.orders.createReplacementOrder(
       getAuthContext(req),
       returnId,
       {
-        locationId: typeof raw.locationId === 'string' ? raw.locationId : undefined,
-        idempotencyKey: typeof raw.idempotencyKey === 'string' ? raw.idempotencyKey : undefined,
+        locationId: parsed?.locationId,
+        idempotencyKey: parsed?.idempotencyKey,
       },
       req.correlationId ?? '',
     );

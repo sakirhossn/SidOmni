@@ -778,8 +778,8 @@ export default function PosPage() {
                     <option key={l.id} value={l.id}>{l.code} — {l.name}</option>
                   ))}
                 </select>
-                <input className={ctrlCls} placeholder="Register Code (e.g. POS-01)" value={regCode} onChange={(e) => setRegCode(e.target.value)} required />
-                <input className={ctrlCls} placeholder="Register Name (e.g. Main Counter)" value={regName} onChange={(e) => setRegName(e.target.value)} required />
+                <input className={ctrlCls} aria-label="Register Code" placeholder="Register Code (e.g. POS-01)" value={regCode} onChange={(e) => setRegCode(e.target.value)} required />
+                <input className={ctrlCls} aria-label="Register Name" placeholder="Register Name (e.g. Main Counter)" value={regName} onChange={(e) => setRegName(e.target.value)} required />
                 <Button type="submit" disabled={busyKey !== null || !regLocId}>Create Register</Button>
               </form>
             </Card>

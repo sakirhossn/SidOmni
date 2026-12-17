@@ -13,6 +13,7 @@ import {
 import { API_ERROR_CODES } from '@sidomni/shared';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
+import { parseOptionalUuid } from '../../common/validation';
 import { RequirePermissions } from '../../security/decorators';
 import { PurchasingService } from './purchasing.service';
 
@@ -148,7 +149,7 @@ export class PurchasingController {
   @Get('reorder-suggestions')
   @RequirePermissions('purchasing:read')
   async reorderSuggestions(@Req() req: AuthenticatedRequest, @Query('locationId') locationId?: string) {
-    return this.purchasing.getReorderSuggestions(getAuthContext(req), locationId || undefined);
+    return this.purchasing.getReorderSuggestions(getAuthContext(req), parseOptionalUuid(locationId, 'locationId'));
   }
 
   @Get('purchase-orders')

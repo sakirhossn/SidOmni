@@ -15,7 +15,7 @@ import {
   type WebhookVerificationResult,
 } from '../contracts';
 import { RateLimitedError, SsrfBlockedError, safeChannelFetch, withRateLimitBackoff } from '../security';
-import { getHeader, verifyHmacHex } from './shared';
+import { getHeader, normalizedOrderSchema, validateProviderData, verifyHmacHex } from './shared';
 
 export class CustomWebAdapter implements ChannelAdapter {
   readonly platform = 'CUSTOM_WEB' as const;
@@ -121,7 +121,10 @@ export class CustomWebAdapter implements ChannelAdapter {
       ctx,
       `${ordersPath}?${qs.toString()}`,
     );
-    return { items: res.items ?? [], nextCursor: res.nextCursor ?? null };
+    const items = (res.items ?? []).map((item) =>
+      validateProviderData<NormalizedChannelOrder>(normalizedOrderSchema, item, 'CUSTOM_WEB'),
+    );
+    return { items, nextCursor: res.nextCursor ?? null };
   }
 
   async fetchListings(
@@ -200,12 +203,15 @@ export class CustomWebAdapter implements ChannelAdapter {
     const eventId =
       getHeader(headers, 'X-SidOmni-Event-Id') ?? payload.eventId ?? `custom:${String(Date.now())}`;
     const topic = payload.topic ?? 'ORDER_CREATED';
+    const order = payload.order
+      ? validateProviderData<NormalizedChannelOrder>(normalizedOrderSchema, payload.order, 'CUSTOM_WEB')
+      : undefined;
     return {
       externalEventId: eventId,
       topic,
       occurredAt: payload.occurredAt ?? new Date().toISOString(),
-      order: payload.order,
-      externalOrderId: payload.externalOrderId ?? payload.order?.externalOrderId,
+      order,
+      externalOrderId: payload.externalOrderId ?? order?.externalOrderId,
     };
   }
 }

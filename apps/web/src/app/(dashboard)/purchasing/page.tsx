@@ -445,10 +445,10 @@ export default function PurchasingPage() {
                     );
                   }}
                 >
-                  <input className={ctrlCls} placeholder="Supplier Code (e.g. SUP-01)" value={supCode} onChange={(e) => setSupCode(e.target.value)} required />
-                  <input className={ctrlCls} placeholder="Supplier Name" value={supName} onChange={(e) => setSupName(e.target.value)} required />
-                  <input className={ctrlCls} placeholder="GSTIN (15 chars, optional)" value={supGstin} onChange={(e) => setSupGstin(e.target.value)} />
-                  <input className={ctrlCls} placeholder="Phone (optional)" value={supPhone} onChange={(e) => setSupPhone(e.target.value)} />
+                  <input className={ctrlCls} aria-label="Supplier Code" placeholder="Supplier Code (e.g. SUP-01)" value={supCode} onChange={(e) => setSupCode(e.target.value)} required />
+                  <input className={ctrlCls} aria-label="Supplier Name" placeholder="Supplier Name" value={supName} onChange={(e) => setSupName(e.target.value)} required />
+                  <input className={ctrlCls} aria-label="Supplier GSTIN" placeholder="GSTIN (15 chars, optional)" value={supGstin} onChange={(e) => setSupGstin(e.target.value)} />
+                  <input className={ctrlCls} aria-label="Supplier Phone" placeholder="Phone (optional)" value={supPhone} onChange={(e) => setSupPhone(e.target.value)} />
                   <Button type="submit" className="w-full" disabled={busyKey !== null}>
                     Create Supplier
                   </Button>
@@ -488,7 +488,7 @@ export default function PurchasingPage() {
                       <option key={v.id} value={v.id}>{v.masterSku} — {v.productName}</option>
                     ))}
                   </select>
-                  <input className={ctrlCls} type="number" step="0.01" min={0} value={mapCostInr} onChange={(e) => setMapCostInr(e.target.value)} placeholder="Cost ₹" />
+                  <input className={ctrlCls} aria-label="Supplier Unit Cost (INR)" type="number" step="0.01" min={0} value={mapCostInr} onChange={(e) => setMapCostInr(e.target.value)} placeholder="Cost ₹" />
                   <label className="flex items-center gap-2 text-[13px]">
                     <input type="checkbox" checked={mapPreferred} onChange={(e) => setMapPreferred(e.target.checked)} />
                     <span>Preferred supplier</span>
@@ -609,10 +609,10 @@ export default function PurchasingPage() {
                       <option key={s.id} value={s.id}>{s.code} — {s.name}</option>
                     ))}
                   </select>
-                  <input className={ctrlCls} placeholder="Supplier Invoice #" value={invNumber} onChange={(e) => setInvNumber(e.target.value)} required />
+                  <input className={ctrlCls} aria-label="Supplier Invoice Number" placeholder="Supplier Invoice #" value={invNumber} onChange={(e) => setInvNumber(e.target.value)} required />
                   <div className="grid grid-cols-2 gap-2">
-                    <input className={ctrlCls} type="number" step="0.01" min={0} value={invSubtotalInr} onChange={(e) => setInvSubtotalInr(e.target.value)} placeholder="Subtotal ₹" />
-                    <input className={ctrlCls} type="number" step="0.01" min={0} value={invTaxInr} onChange={(e) => setInvTaxInr(e.target.value)} placeholder="Tax ₹" />
+                    <input className={ctrlCls} aria-label="Supplier Invoice Subtotal (INR)" type="number" step="0.01" min={0} value={invSubtotalInr} onChange={(e) => setInvSubtotalInr(e.target.value)} placeholder="Subtotal ₹" />
+                    <input className={ctrlCls} aria-label="Supplier Invoice Tax (INR)" type="number" step="0.01" min={0} value={invTaxInr} onChange={(e) => setInvTaxInr(e.target.value)} placeholder="Tax ₹" />
                   </div>
                   <Button type="submit" disabled={busyKey !== null || !invSupId}>Save Invoice</Button>
                 </form>
@@ -662,7 +662,7 @@ export default function PurchasingPage() {
                       ))}
                   </select>
                   <div className="grid grid-cols-2 gap-2">
-                    <input className={ctrlCls} type="number" step="0.01" min="0.01" value={payAmtInr} onChange={(e) => setPayAmtInr(e.target.value)} placeholder="Amount ₹" />
+                    <input className={ctrlCls} aria-label="Supplier Payment Amount (INR)" type="number" step="0.01" min="0.01" value={payAmtInr} onChange={(e) => setPayAmtInr(e.target.value)} placeholder="Amount ₹" />
                     <select
                       className={ctrlCls}
                       aria-label="Payment Method"
@@ -675,7 +675,7 @@ export default function PurchasingPage() {
                       <option value="CHEQUE">Cheque</option>
                     </select>
                   </div>
-                  <input className={ctrlCls} placeholder="UTR / Cheque / Reference #" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
+                  <input className={ctrlCls} aria-label="Payment Reference Number" placeholder="UTR / Cheque / Reference #" value={payRef} onChange={(e) => setPayRef(e.target.value)} />
                   <Button type="submit" disabled={busyKey !== null || !paySupId}>Record Payment</Button>
                 </form>
               </Card>

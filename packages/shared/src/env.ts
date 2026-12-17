@@ -27,6 +27,8 @@ export const serverEnvSchema = z.object({
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   HEALTH_CHECK_TOKEN: z.string().min(16).optional(),
   WORKER_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(5000).max(300000).default(30000),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).optional(),
+  PRIVATE_STORAGE_DIR: z.string().min(1).optional(),
   SUPABASE_USE_LEGACY_HS256: z.string().optional(),
   SKIP_DB_CONNECT: z.string().optional(),
 }).superRefine((data, ctx) => {

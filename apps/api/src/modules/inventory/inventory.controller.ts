@@ -14,7 +14,23 @@ import { API_ERROR_CODES } from '@sidomni/shared';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
 import { RequirePermissions } from '../../security/decorators';
+import { parseOptionalEnum, parseOptionalUuid } from '../../common/validation';
 import { InventoryService } from './inventory.service';
+
+const MOVEMENT_TYPES = [
+  'OPENING_STOCK',
+  'STOCK_RECEIPT',
+  'STOCK_ISSUE',
+  'POSITIVE_ADJUSTMENT',
+  'NEGATIVE_ADJUSTMENT',
+  'DAMAGE_MARK',
+  'DAMAGE_RECOVER',
+  'TRANSFER_DISPATCH',
+  'TRANSFER_RECEIPT',
+  'RESERVE',
+  'RELEASE',
+  'REVERSAL',
+] as const;
 
 const mutateStockSchema = z.object({
   variantId: z.uuid(),
@@ -84,8 +100,8 @@ export class InventoryController {
     return this.inventoryService.listBalances(getAuthContext(req), {
       page,
       limit,
-      locationId,
-      variantId,
+      locationId: parseOptionalUuid(locationId, 'locationId'),
+      variantId: parseOptionalUuid(variantId, 'variantId'),
       q,
       lowStockOnly: lowStockOnly === 'true',
     });
@@ -106,9 +122,9 @@ export class InventoryController {
     return this.inventoryService.listMovements(getAuthContext(req), {
       page,
       limit,
-      variantId,
-      locationId,
-      movementType,
+      variantId: parseOptionalUuid(variantId, 'variantId'),
+      locationId: parseOptionalUuid(locationId, 'locationId'),
+      movementType: parseOptionalEnum(movementType, MOVEMENT_TYPES, 'movementType'),
     });
   }
 

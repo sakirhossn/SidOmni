@@ -13,6 +13,7 @@ import {
 import { API_ERROR_CODES } from '@sidomni/shared';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
+import { parseOptionalUuid } from '../../common/validation';
 import { RequirePermissions } from '../../security/decorators';
 import { WmsService } from './wms.service';
 
@@ -64,7 +65,7 @@ export class WmsController {
   @Get('dashboard')
   @RequirePermissions('warehouse:operate')
   async dashboard(@Req() req: AuthenticatedRequest, @Query('locationId') locationId?: string): Promise<unknown> {
-    return this.wms.getDashboard(getAuthContext(req), locationId || undefined);
+    return this.wms.getDashboard(getAuthContext(req), parseOptionalUuid(locationId, 'locationId'));
   }
 
   @Get('scan')
@@ -74,19 +75,19 @@ export class WmsController {
     @Query('code') code: string,
     @Query('locationId') locationId?: string,
   ): Promise<unknown> {
-    return this.wms.scanCode(getAuthContext(req), code, locationId || undefined);
+    return this.wms.scanCode(getAuthContext(req), code, parseOptionalUuid(locationId, 'locationId'));
   }
 
   @Get('picking-queue')
   @RequirePermissions('warehouse:operate')
   async pickingQueue(@Req() req: AuthenticatedRequest, @Query('locationId') locationId?: string): Promise<unknown> {
-    return this.wms.getPickingQueue(getAuthContext(req), locationId || undefined);
+    return this.wms.getPickingQueue(getAuthContext(req), parseOptionalUuid(locationId, 'locationId'));
   }
 
   @Get('pick-lists')
   @RequirePermissions('warehouse:operate')
   async listPickLists(@Req() req: AuthenticatedRequest, @Query('locationId') locationId?: string): Promise<unknown> {
-    return this.wms.listPickLists(getAuthContext(req), locationId || undefined);
+    return this.wms.listPickLists(getAuthContext(req), parseOptionalUuid(locationId, 'locationId'));
   }
 
   @Post('pick-lists')
@@ -134,7 +135,7 @@ export class WmsController {
   @Get('damaged-stock')
   @RequirePermissions('warehouse:operate')
   async listDamaged(@Req() req: AuthenticatedRequest, @Query('locationId') locationId?: string): Promise<unknown> {
-    return this.wms.listDamagedStock(getAuthContext(req), locationId || undefined);
+    return this.wms.listDamagedStock(getAuthContext(req), parseOptionalUuid(locationId, 'locationId'));
   }
 
   @Post('damaged-stock/mutate')
@@ -150,7 +151,7 @@ export class WmsController {
   @Get('cycle-counts')
   @RequirePermissions('warehouse:operate')
   async listCycleCounts(@Req() req: AuthenticatedRequest, @Query('locationId') locationId?: string): Promise<unknown> {
-    return this.wms.listCycleCounts(getAuthContext(req), locationId || undefined);
+    return this.wms.listCycleCounts(getAuthContext(req), parseOptionalUuid(locationId, 'locationId'));
   }
 
   @Post('cycle-counts')

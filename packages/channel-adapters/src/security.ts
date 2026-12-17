@@ -175,6 +175,27 @@ export function isLocalhostTestAllowed(allowInsecureLocalhostForTest?: boolean):
   );
 }
 
+export const AMAZON_SP_API_HOSTS: readonly string[] = [
+  'sellingpartnerapi-na.amazon.com',
+  'sellingpartnerapi-eu.amazon.com',
+  'sellingpartnerapi-fe.amazon.com',
+  'sandbox.sellingpartnerapi-na.amazon.com',
+  'sandbox.sellingpartnerapi-eu.amazon.com',
+  'sandbox.sellingpartnerapi-fe.amazon.com',
+];
+
+export const AMAZON_LWA_HOSTS: readonly string[] = [
+  'api.amazon.com',
+  'api.amazon.co.uk',
+  'api.amazon.co.jp',
+  'api.amazon.in',
+];
+
+export const FLIPKART_API_HOSTS: readonly string[] = [
+  'api.flipkart.net',
+  'sandbox-api.flipkart.net',
+];
+
 /**
  * Validates outbound channel URLs against SSRF, provider hostname restrictions,
  * private/metadata IPs, and DNS rebinding.
@@ -184,6 +205,7 @@ export async function validateSafeChannelUrl(
   options?: {
     allowInsecureLocalhostForTest?: boolean;
     requiredHostSuffix?: string;
+    allowedHosts?: readonly string[];
     lookupFn?: (hostname: string) => Promise<Array<{ address: string }>>;
   },
 ): Promise<URL> {
@@ -210,8 +232,19 @@ export async function validateSafeChannelUrl(
     if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
       throw new SsrfBlockedError(`Blocked internal hostname: ${host}`);
     }
-    if (options?.requiredHostSuffix && !host.endsWith(options.requiredHostSuffix.toLowerCase())) {
-      throw new SsrfBlockedError(`Hostname '${host}' must end with '${options.requiredHostSuffix}'`);
+    if (options?.requiredHostSuffix) {
+      const suffix = options.requiredHostSuffix.toLowerCase();
+      const normalizedSuffix = suffix.startsWith('.') ? suffix : `.${suffix}`;
+      const exactRoot = suffix.replace(/^\./, '');
+      if (host !== exactRoot && !host.endsWith(normalizedSuffix)) {
+        throw new SsrfBlockedError(`Hostname '${host}' must end with '${options.requiredHostSuffix}'`);
+      }
+    }
+    if (options?.allowedHosts && options.allowedHosts.length > 0) {
+      const allowed = options.allowedHosts.map((h) => h.toLowerCase());
+      if (!allowed.includes(host)) {
+        throw new SsrfBlockedError(`Hostname '${host}' is not in the official provider allowlist`);
+      }
     }
     if (net.isIP(host) !== 0) {
       if (isBlockedIpAddress(host)) {
@@ -243,6 +276,7 @@ export interface SafeFetchOptions {
   maxResponseBytes?: number;
   allowInsecureLocalhostForTest?: boolean;
   requiredHostSuffix?: string;
+  allowedHosts?: readonly string[];
   lookupFn?: (hostname: string) => Promise<Array<{ address: string }>>;
 }
 
@@ -262,6 +296,7 @@ export async function safeChannelFetch(rawUrl: string, opts: SafeFetchOptions = 
   const url = await validateSafeChannelUrl(rawUrl, {
     allowInsecureLocalhostForTest: opts.allowInsecureLocalhostForTest,
     requiredHostSuffix: opts.requiredHostSuffix,
+    allowedHosts: opts.allowedHosts,
     lookupFn: opts.lookupFn,
   });
 

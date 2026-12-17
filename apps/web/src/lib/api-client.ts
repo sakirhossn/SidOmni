@@ -38,12 +38,12 @@ export async function apiFetch<T>(
   return (await res.json()) as T;
 }
 
-export function formatInrFromPaise(paise: number | undefined | null): string {
+export function formatInrFromPaise(paise: number | string | bigint | undefined | null): string {
   if (paise === undefined || paise === null) return '—';
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(paise / 100);
+  }).format(Number(paise) / 100);
 }

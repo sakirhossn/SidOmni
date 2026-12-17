@@ -7,8 +7,12 @@
 
 ## 1. Recovery Objectives & Hosting Plan Requirements
 
-- **RPO (Recovery Point Objective):** ≤ 15 minutes (requires continuous PostgreSQL WAL archiving / Point-in-Time Recovery).
-- **RTO (Recovery Time Objective):** ≤ 2 hours for full service restoration.
+| Environment | RPO (Recovery Point Objective) | RTO (Recovery Time Objective) | Mechanism |
+|---|---|---|---|
+| **Staging** | **≤ 24 hours** | **≤ 4 hours** | Daily automated DB snapshot + daily volume snapshot |
+| **Production** | **≤ 15 minutes** | **≤ 2 hours** | Continuous PostgreSQL WAL archiving (PITR) + daily encrypted `PRIVATE_STORAGE_DIR` volume snapshots |
+
+- **No Zero-Data-Loss Guarantee:** SidOmni v1.0 does not claim zero-data-loss (`RPO = 0`). Uncommitted in-flight requests or transactions within the PITR WAL window (up to 15 minutes) may require replay from marketplace APIs/webhooks after restoration.
 - **Hosting-Plan Limitation (Supabase):** The current development project runs on the **Supabase Free tier**, which provides **daily automated snapshots only (RPO = 24 hours)** and does **not** include PITR. **Production go-live with RPO ≤ 15 minutes requires upgrading to Supabase Pro + PITR add-on** (or equivalent managed PostgreSQL with continuous WAL archiving).
 
 ---
@@ -18,7 +22,9 @@
 - **PostgreSQL:**
   - Automated **daily full encrypted snapshots** (retained 30 days) + **continuous WAL/PITR** (retained 7–14 days on Pro+PITR) + monthly archival snapshots (retained 12 months per business/audit policy).
   - Encrypted at rest with provider/KMS-managed keys.
-- **Private Object Storage:** Bucket versioning enabled + daily cross-region/immutable replication for GST invoices, shipping labels, and product media.
+- **Private File Storage (`PRIVATE_STORAGE_DIR`):**
+  - **v1.0 Implementation Note:** `apps/api` (`CatalogueService` and `ImportsService`) stores uploaded product images (`product-images/<orgId>/<imageId>.<ext>`) and 15-minute temporary exports (`exports/<orgId>/<jobId>.<ext>`) on the filesystem path configured by `PRIVATE_STORAGE_DIR` (default `.storage`). An S3/GCS/Supabase Storage SDK adapter is **not** implemented in v1.0.
+  - Mount `PRIVATE_STORAGE_DIR` on a persistent block volume (never ephemeral container storage) with **daily encrypted volume snapshots** (retained 30 days) or off-host encrypted `rsync`/object-store sync, **independent** of PostgreSQL backups.
 - **Encryption Keys (`CREDENTIALS_ENCRYPTION_KEY_*`):** Stored and backed up in a managed secret store/vault **completely separate** from database backups and **never** stored in GitHub or the repository.
 
 ---
@@ -38,12 +44,16 @@
 
 ---
 
-## 4. Restoration Drill & Verification Procedure
+## 4. Independent Database & File Storage Restoration Drill
 
-1. Provision isolated staging PostgreSQL instance using `sidomni_migrator` / `sidomni_maintenance`.
-2. Restore latest snapshot + WAL target timestamp via managed PITR / `pg_restore`.
-3. Verify schema integrity, `FORCE ROW LEVEL SECURITY` active on all tenant tables (`pnpm db:rls:verify`), `inventory_movements` ledger balance parity, and `audit_logs` row continuity.
-4. Record restoration test outcome in `audit_logs` and the production release checklist.
+1. **Database Restoration (Independent of File Storage):**
+   - Provision isolated staging PostgreSQL instance using `sidomni_migrator` / `sidomni_maintenance`.
+   - Restore latest snapshot + WAL target timestamp via managed PITR / `pg_restore`.
+   - Verify schema integrity, `FORCE ROW LEVEL SECURITY` active on all tenant tables (`pnpm db:rls:verify`), `inventory_movements` ledger balance parity, and `audit_logs` row continuity.
+2. **Private File Storage Restoration (Independent of Database):**
+   - Restore `PRIVATE_STORAGE_DIR/product-images` from the latest encrypted volume snapshot / off-host backup into a clean directory (`exports/` are ephemeral 15-minute files and do not require restoration).
+   - Verify file permissions (readable/writable only by the `apps/api` runtime user) and confirm `product_images.storage_key` rows in PostgreSQL resolve to files on disk.
+3. Record restoration test outcome in `audit_logs` and the production release checklist.
 
 ### Measured Logical Backup & Restoration Drill (2026-12-16)
 - **Script:** `scripts/verify-backup-restore-drill.mjs`

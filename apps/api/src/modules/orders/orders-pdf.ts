@@ -30,8 +30,15 @@ function loadPlaywright(): MinimalPlaywrightModule {
     path.resolve(process.cwd(), '../..'),
     path.resolve(__dirname, '../../../../..'),
   ];
-  const resolved = req.resolve('@playwright/test', { paths: candidates });
-  return req(resolved) as MinimalPlaywrightModule;
+  for (const pkg of ['playwright-core', 'playwright', '@playwright/test']) {
+    try {
+      const resolved = req.resolve(pkg, { paths: candidates });
+      return req(resolved) as MinimalPlaywrightModule;
+    } catch {
+      // Try next candidate package
+    }
+  }
+  throw new Error('Playwright runtime (playwright-core) is not installed');
 }
 
 /**
@@ -43,8 +50,10 @@ export async function renderSanitizedHtmlToPdf(
   options?: { onBlockedRequest?: (url: string) => void },
 ): Promise<Buffer> {
   const pw = loadPlaywright();
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim() || undefined;
   const browser = await pw.chromium.launch({
     headless: true,
+    ...(executablePath ? { executablePath } : {}),
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
   });
   try {

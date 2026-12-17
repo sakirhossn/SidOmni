@@ -1,0 +1,110 @@
+# DigitalOcean Bangalore (BLR1) Deployment Stack
+# Connects to DigitalOcean Managed PostgreSQL 16 (with 7-day PITR) and Supabase Auth.
+# Only ports 80 and 443 are exposed publicly via Caddy.
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: sidomni-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SIDOMNI_DOMAIN: ${SIDOMNI_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - sidomni_caddy_data:/data
+      - sidomni_caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    networks:
+      - sidomni_internal
+
+  api:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+    container_name: sidomni-api
+    restart: unless-stopped
+    command: ["node", "apps/api/dist/main.js"]
+    env_file:
+      - ${SIDOMNI_ENV_FILE:-../.env.production}
+    environment:
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      PRIVATE_STORAGE_DIR: /var/lib/sidomni/storage
+    volumes:
+      - sidomni_storage:/var/lib/sidomni/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/v1/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sidomni_internal
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+    container_name: sidomni-worker
+    restart: unless-stopped
+    command: ["node", "apps/worker/dist/main.js"]
+    env_file:
+      - ${SIDOMNI_ENV_FILE:-../.env.production}
+    environment:
+      PRIVATE_STORAGE_DIR: /var/lib/sidomni/storage
+    volumes:
+      - sidomni_storage:/var/lib/sidomni/storage
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'apps/worker/dist/main.js' >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - sidomni_internal
+
+  web:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+    container_name: sidomni-web
+    restart: unless-stopped
+    command: ["pnpm", "--filter", "@sidomni/web", "start"]
+    env_file:
+      - ${SIDOMNI_ENV_FILE:-../.env.production}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - sidomni_internal
+
+volumes:
+  sidomni_storage:
+  sidomni_caddy_data:
+  sidomni_caddy_config:
+
+networks:
+  sidomni_internal:
+    driver: bridge

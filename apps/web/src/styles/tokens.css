@@ -29,6 +29,7 @@
   --color-warning-bg: #fef3c7;
   --color-error: #dc2626;
   --color-error-bg: #fee2e2;
+  --color-error-text: #991b1b;
   --color-info: #0369a1;
   --color-info-bg: #e0f2fe;
   --color-automation: #7c3aed;
@@ -78,6 +79,7 @@ html.dark {
   --color-warning-bg: #451a03;
   --color-error: #fca5a5;
   --color-error-bg: #450a0a;
+  --color-error-text: #fca5a5;
   --color-info: #7dd3fc;
   --color-info-bg: #082f49;
   --color-automation: #c4b5fd;

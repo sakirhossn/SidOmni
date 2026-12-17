@@ -9,8 +9,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  AMAZON_LWA_HOSTS,
+  AMAZON_SP_API_HOSTS,
   ChannelPlatform,
   EncryptedCredentialsEnvelope,
+  FLIPKART_API_HOSTS,
   NormalizedChannelOrder,
   SsrfBlockedError,
   clearAmazonTokenCache,
@@ -123,16 +126,25 @@ export class ChannelsService {
     }
     if (platform === 'AMAZON') {
       if (creds.spApiEndpoint?.trim()) {
-        await validateSafeChannelUrl(creds.spApiEndpoint.trim(), { allowInsecureLocalhostForTest: allowLocal });
+        await validateSafeChannelUrl(creds.spApiEndpoint.trim(), {
+          allowInsecureLocalhostForTest: allowLocal,
+          allowedHosts: AMAZON_SP_API_HOSTS,
+        });
       }
       if (creds.lwaTokenUrl?.trim()) {
-        await validateSafeChannelUrl(creds.lwaTokenUrl.trim(), { allowInsecureLocalhostForTest: allowLocal });
+        await validateSafeChannelUrl(creds.lwaTokenUrl.trim(), {
+          allowInsecureLocalhostForTest: allowLocal,
+          allowedHosts: AMAZON_LWA_HOSTS,
+        });
       }
       return creds.sellerId?.trim() || creds.marketplaceId?.trim() || 'amazon-sp-api';
     }
     if (platform === 'FLIPKART') {
       if (creds.flipkartBaseUrl?.trim()) {
-        await validateSafeChannelUrl(creds.flipkartBaseUrl.trim(), { allowInsecureLocalhostForTest: allowLocal });
+        await validateSafeChannelUrl(creds.flipkartBaseUrl.trim(), {
+          allowInsecureLocalhostForTest: allowLocal,
+          allowedHosts: FLIPKART_API_HOSTS,
+        });
       }
       return creds.sellerId?.trim() || creds.flipkartLocationId?.trim() || 'flipkart-seller-api';
     }
