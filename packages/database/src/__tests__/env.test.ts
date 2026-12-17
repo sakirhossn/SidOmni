@@ -13,11 +13,13 @@ describe('loadLocalDevEnv', () => {
 
     const prevNodeEnv = process.env.NODE_ENV;
     const prevAppEnv = process.env.APP_ENV;
+    const prevCi = process.env.CI;
     const prevA = process.env.SIDOMNI_TEST_A;
     const prevB = process.env.SIDOMNI_TEST_B;
     try {
       process.env.NODE_ENV = 'development';
       process.env.APP_ENV = 'local';
+      delete process.env.CI;
       process.env.SIDOMNI_TEST_A = 'from_shell';
       delete process.env.SIDOMNI_TEST_B;
 
@@ -34,10 +36,17 @@ describe('loadLocalDevEnv', () => {
       process.env.APP_ENV = 'ci';
       loadLocalDevEnv(nestedDir);
       expect(process.env.SIDOMNI_TEST_B).toBeUndefined();
+
+      process.env.APP_ENV = 'local';
+      process.env.CI = 'true';
+      loadLocalDevEnv(nestedDir);
+      expect(process.env.SIDOMNI_TEST_B).toBeUndefined();
     } finally {
       process.env.NODE_ENV = prevNodeEnv;
       if (prevAppEnv === undefined) delete process.env.APP_ENV;
       else process.env.APP_ENV = prevAppEnv;
+      if (prevCi === undefined) delete process.env.CI;
+      else process.env.CI = prevCi;
       if (prevA === undefined) delete process.env.SIDOMNI_TEST_A;
       else process.env.SIDOMNI_TEST_A = prevA;
       if (prevB === undefined) delete process.env.SIDOMNI_TEST_B;
