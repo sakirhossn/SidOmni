@@ -126,6 +126,17 @@ export default function PosPage() {
   const [payments, setPayments] = useState<PaymentLine[]>([{ paymentMethod: 'CASH', amountInr: '0.00', referenceNumber: '' }]);
   const [checkoutKey, setCheckoutKey] = useState<string>(() => `pos-${crypto.randomUUID()}`);
   const [lastReceipt, setLastReceipt] = useState<PosCheckoutResponse | null>(null);
+  const [posPrefs, setPosPrefs] = useState<{
+    defaultLocationId: string | null;
+    posAutoPrintReceipt: boolean;
+    posAllowDiscount: boolean;
+    receiptFooter: string | null;
+  }>({
+    defaultLocationId: null,
+    posAutoPrintReceipt: false,
+    posAllowDiscount: true,
+    receiptFooter: null,
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -133,7 +144,7 @@ export default function PosPage() {
     setCustomersStatus('loading');
     setCustomersNotice(null);
     try {
-      const [me, regRaw, sessRaw, locsRaw, custRes, saleRaw] = await Promise.all([
+      const [me, regRaw, sessRaw, locsRaw, custRes, saleRaw, settingsRes] = await Promise.all([
         apiFetch<{ role: RoleCode | null }>('/auth/me').catch(() => ({ role: null })),
         apiFetch<unknown>('/pos/registers'),
         apiFetch<unknown>('/pos/sessions'),
@@ -145,6 +156,14 @@ export default function PosPage() {
             message: err instanceof Error ? err.message : 'Unable to load registered customers',
           })),
         apiFetch<unknown>('/pos/sales'),
+        apiFetch<{
+          settings?: {
+            defaultLocationId?: string | null;
+            posAutoPrintReceipt?: boolean;
+            posAllowDiscount?: boolean;
+            receiptFooter?: string | null;
+          };
+        }>('/settings').catch(() => ({ settings: undefined })),
       ]);
       const regList = (extractCollectionArray(regRaw) ?? []) as PosRegisterRecord[];
       const sessList = (extractCollectionArray(sessRaw) ?? []) as PosSessionRecord[];
@@ -175,7 +194,22 @@ export default function PosPage() {
       } else {
         setActiveSessionId('');
       }
-      if (!regLocId && locList[0]?.id) setRegLocId(locList[0].id);
+      if (!regLocId) {
+        const prefLoc = settingsRes.settings?.defaultLocationId;
+        if (prefLoc && locList.some((l) => l.id === prefLoc)) {
+          setRegLocId(prefLoc);
+        } else if (locList[0]?.id) {
+          setRegLocId(locList[0].id);
+        }
+      }
+      if (settingsRes.settings) {
+        setPosPrefs({
+          defaultLocationId: settingsRes.settings.defaultLocationId ?? null,
+          posAutoPrintReceipt: Boolean(settingsRes.settings.posAutoPrintReceipt),
+          posAllowDiscount: settingsRes.settings.posAllowDiscount ?? true,
+          receiptFooter: settingsRes.settings.receiptFooter ?? null,
+        });
+      }
       if (!openRegId && regList[0]?.id) setOpenRegId(regList[0].id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load POS');
@@ -704,6 +738,16 @@ export default function PosPage() {
                   <div>
                     Total Paid <span className="font-mono font-semibold text-[var(--color-foreground)]">{formatInr(lastReceipt.order?.totalPaise ?? 0)}</span>
                   </div>
+                  {posPrefs.receiptFooter && (
+                    <div className="border-t border-[var(--color-border)] pt-1.5 text-[11px]">
+                      {posPrefs.receiptFooter}
+                    </div>
+                  )}
+                  {posPrefs.posAutoPrintReceipt && (
+                    <div className="text-[11px] text-[var(--color-primary)]">
+                      Auto-print receipt preference is enabled — click Print to send to thermal/A4 printer.
+                    </div>
+                  )}
                 </div>
               </Card>
             )}

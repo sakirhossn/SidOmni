@@ -19,7 +19,7 @@ import {
   resolveAuthorizedLocationScope,
 } from '@sidomni/database';
 import { Prisma } from '@sidomni/database';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import * as ExcelJS from 'exceljs';
 import type { AuthContext } from '../../security/auth.guard';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -109,6 +109,33 @@ export class FinanceService {
         message: 'Requires refund:approve or purchasing:approve to reconcile settlements',
       });
     }
+  }
+
+  private computeSettlementPreviewToken(params: {
+    organizationId: string;
+    platform: string;
+    channelAccountId?: string;
+    locationId?: string;
+    settlementRef: string;
+    settlementDate: string;
+    actualPaidPaise: number;
+    fileHash: string;
+  }): string {
+    const secret =
+      process.env.CSRF_SECRET ??
+      process.env.CREDENTIALS_ENCRYPTION_KEY_V1 ??
+      'sidomni-settlement-preview-binding';
+    const payload = [
+      params.organizationId,
+      params.platform,
+      params.channelAccountId ?? '',
+      params.locationId ?? '',
+      params.settlementRef.trim(),
+      params.settlementDate.trim(),
+      String(params.actualPaidPaise),
+      params.fileHash,
+    ].join('|');
+    return createHmac('sha256', secret).update(payload).digest('hex');
   }
 
   private async resolveSettlementCsvText(input: {
@@ -606,8 +633,24 @@ export class FinanceService {
         if (evalRes.ambiguousCount > 0) warnings.push(`${String(evalRes.ambiguousCount)} row(s) have ambiguous order matches.`);
         if (evalRes.unmatchedCount > 0) warnings.push(`${String(evalRes.unmatchedCount)} row(s) are unmatched.`);
 
+        const isValid =
+          !evalRes.dupRef && !evalRes.dupHash && evalRes.dupTxIds.length === 0 && !evalRes.multipleActiveAccounts;
+        const previewToken = isValid
+          ? this.computeSettlementPreviewToken({
+              organizationId: auth.organizationId,
+              platform: input.platform,
+              channelAccountId: input.channelAccountId,
+              locationId: input.locationId,
+              settlementRef: input.settlementRef,
+              settlementDate: input.settlementDate,
+              actualPaidPaise: input.actualPaidPaise,
+              fileHash: evalRes.fileHash,
+            })
+          : null;
+
         return {
-          valid: !evalRes.dupRef && !evalRes.dupHash && evalRes.dupTxIds.length === 0 && !evalRes.multipleActiveAccounts,
+          valid: isValid,
+          previewToken,
           warnings,
           summary: {
             rowCount: rows.length,
@@ -648,10 +691,12 @@ export class FinanceService {
       csvText?: string;
       fileName?: string;
       base64Data?: string;
+      previewToken?: string;
       rows?: SettlementRowInput[];
       notes?: string;
     },
     correlationId: string,
+    options?: { requirePreviewToken?: boolean },
   ): Promise<unknown> {
     if (!hasPermission(auth.role, 'finance:read')) {
       throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires finance:read' });
@@ -666,6 +711,29 @@ export class FinanceService {
         const lockKey = `${auth.organizationId}:${input.platform}:${input.channelAccountId ?? 'NONE'}`;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
         const evalRes = await this.evaluateSettlementRows(tx, auth, normalizedInput, rows);
+        if (options?.requirePreviewToken || input.previewToken !== undefined) {
+          const expectedToken = this.computeSettlementPreviewToken({
+            organizationId: auth.organizationId,
+            platform: input.platform,
+            channelAccountId: input.channelAccountId,
+            locationId: input.locationId,
+            settlementRef: input.settlementRef,
+            settlementDate: input.settlementDate,
+            actualPaidPaise: input.actualPaidPaise,
+            fileHash: evalRes.fileHash,
+          });
+          const provided = input.previewToken ?? '';
+          const match =
+            provided.length === expectedToken.length &&
+            timingSafeEqual(Buffer.from(provided), Buffer.from(expectedToken));
+          if (!match) {
+            throw new BadRequestException({
+              errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+              message:
+                'Settlement preview validation is missing or out of date for this file/configuration. Run Preview & Validate again.',
+            });
+          }
+        }
         if (evalRes.dupRef) {
           throw new ConflictException({
             errorCode: API_ERROR_CODES.CONFLICT,
@@ -1661,6 +1729,8 @@ export class FinanceService {
                 variantId: true,
                 locationId: true,
                 physicalQty: true,
+                reservedQty: true,
+                damagedQty: true,
                 totalValuePaise: true,
                 updatedAt: true,
               },
@@ -1923,6 +1993,21 @@ export class FinanceService {
           supPerfMap.set(po.supplierId, prev);
         }
 
+        const orgSettings = await tx.organizationSettings.findUnique({
+          where: { organizationId: auth.organizationId },
+          select: {
+            lowStockThresholdDefault: true,
+            notifyLowStock: true,
+            notifyReservationExpiry: true,
+            notifyChannelSyncFailure: true,
+          },
+        });
+        const lowThreshold = orgSettings?.lowStockThresholdDefault ?? 5;
+        const lowStockCount = balances.filter((b) => {
+          const available = Math.max(0, b.physicalQty - b.reservedQty - b.damagedQty);
+          return available <= lowThreshold;
+        }).length;
+
         return {
           summary: {
             totalSalesPaise: totalSalesIncTaxPaise,
@@ -1939,6 +2024,7 @@ export class FinanceService {
             returnRatePct,
             rtoRatePct,
             pendingReturnRequestsCount: pendingReturns.length,
+            lowStockCount,
             pendingRefundAmountPaise,
             pendingSettlementsPaise,
             confirmedSettlementReceivablesPaise,
@@ -1947,6 +2033,11 @@ export class FinanceService {
             inventoryValuationPaise,
             posTransactionCount: posPayments,
             stockAgeingMethod: 'MOVEMENT_INBOUND_FIFO',
+          },
+          notificationPreferences: {
+            notifyLowStock: orgSettings?.notifyLowStock ?? true,
+            notifyReservationExpiry: orgSettings?.notifyReservationExpiry ?? true,
+            notifyChannelSyncFailure: orgSettings?.notifyChannelSyncFailure ?? true,
           },
           channelBreakdown: Array.from(channelMap.values()),
           fastMovingSkus,

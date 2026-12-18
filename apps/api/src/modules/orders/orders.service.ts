@@ -790,6 +790,12 @@ export class OrdersService {
 
         await assertOrderAllocationCompatibilityInTx(tx, auth.organizationId, order, input.locationId);
 
+        const allocSettings = await tx.organizationSettings.findUnique({
+          where: { organizationId: auth.organizationId },
+          select: { reservationExpiryHours: true },
+        });
+        const expiryHours = allocSettings?.reservationExpiryHours ?? 24;
+
         let allocatedItems = 0;
         for (const item of order.items) {
           const { reservedNow } = await reserveOrderItemInTx(tx, {
@@ -803,6 +809,7 @@ export class OrdersService {
             idempotencyPrefix: 'ord-res',
             idempotencySeed: input.idempotencyKey,
             correlationId,
+            reservationExpiryHours: expiryHours,
           });
           if (reservedNow > 0) allocatedItems++;
         }
@@ -2073,17 +2080,37 @@ export class OrdersService {
           });
         }
 
-        const grandTotal = itemsTotal + order.shippingPaise;
-        const fy = getIndianFinancialYear();
-        const invoiceNumber = await allocateNextInvoiceNumberInTx(tx, auth.organizationId, fy, 'INV');
-
         const orgSettings = await tx.organizationSettings.findUnique({
           where: { organizationId: auth.organizationId },
         });
+        const grandTotal = itemsTotal + order.shippingPaise;
+        const fy = getIndianFinancialYear();
+        const invoiceNumber = await allocateNextInvoiceNumberInTx(
+          tx,
+          auth.organizationId,
+          fy,
+          orgSettings?.invoicePrefix || 'INV',
+        );
 
         const sellerSnapshot = {
           organizationId: order.organization.id,
-          name: order.organization.name,
+          name: orgSettings?.legalName || order.organization.name,
+          displayName: order.organization.name,
+          legalName: orgSettings?.legalName ?? null,
+          gstin: orgSettings?.gstin ?? null,
+          pan: orgSettings?.pan ?? null,
+          address: [
+            orgSettings?.addressLine1,
+            orgSettings?.addressLine2,
+            orgSettings?.city,
+            orgSettings?.state,
+            orgSettings?.pincode,
+          ]
+            .filter(Boolean)
+            .join(', ') || null,
+          contactEmail: orgSettings?.contactEmail ?? null,
+          contactPhone: orgSettings?.contactPhone ?? null,
+          receiptFooter: orgSettings?.receiptFooter ?? null,
           slug: order.organization.slug,
           businessTimezone: orgSettings?.businessTimezone ?? 'Asia/Kolkata',
         };

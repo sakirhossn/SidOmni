@@ -100,6 +100,7 @@ interface SettlementListResponse {
 
 interface SettlementPreviewResponse {
   valid: boolean;
+  previewToken?: string | null;
   warnings: string[];
   summary: {
     rowCount: number;
@@ -335,7 +336,7 @@ export default function FinancePage() {
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
+            <Card className="min-w-0">
               <h2 className="mb-3 text-[16px] font-semibold">Sales Register ({overview.pagination.salesTotal})</h2>
               {overview.salesRegister.length === 0 ? (
                 <EmptyState title="No sales in period" description="Orders in selected filters appear here." />
@@ -363,7 +364,7 @@ export default function FinancePage() {
               )}
             </Card>
 
-            <Card>
+            <Card className="min-w-0">
               <h2 className="mb-3 text-[16px] font-semibold">Purchase Register ({overview.pagination.purchasesTotal})</h2>
               {overview.purchaseRegister.length === 0 ? (
                 <EmptyState title="No supplier invoices" description="Recorded supplier invoices appear here." />
@@ -409,7 +410,7 @@ export default function FinancePage() {
                 className="grid gap-3 sm:grid-cols-6"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!preview || !preview.valid) {
+                  if (!preview || !preview.valid || !preview.previewToken) {
                     setError('Please upload a settlement file and pass Preview & Validate before importing.');
                     return;
                   }
@@ -428,6 +429,7 @@ export default function FinancePage() {
                       actualPaidPaise,
                       fileName: settlementFileName,
                       base64Data: settlementBase64,
+                      previewToken: preview.previewToken,
                     }),
                   })
                     .then(() => {
@@ -449,27 +451,28 @@ export default function FinancePage() {
                   onChange={(e) => {
                     setPlatform(e.target.value as 'AMAZON' | 'FLIPKART' | 'MEESHO');
                     setChannelAccountId('');
+                    setPreview(null);
                   }}
                 >
                   <option value="AMAZON">Amazon</option>
                   <option value="FLIPKART">Flipkart</option>
                   <option value="MEESHO">Meesho</option>
                 </select>
-                <select className={ctrlCls} aria-label="Seller Account" value={channelAccountId} onChange={(e) => setChannelAccountId(e.target.value)}>
+                <select className={ctrlCls} aria-label="Seller Account" value={channelAccountId} onChange={(e) => { setChannelAccountId(e.target.value); setPreview(null); }}>
                   <option value="">All Seller Accounts</option>
                   {platformAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>{acc.accountName}</option>
                   ))}
                 </select>
-                <select className={ctrlCls} aria-label="Settlement Warehouse" value={settlementLocationId} onChange={(e) => setSettlementLocationId(e.target.value)}>
+                <select className={ctrlCls} aria-label="Settlement Warehouse" value={settlementLocationId} onChange={(e) => { setSettlementLocationId(e.target.value); setPreview(null); }}>
                   <option value="">All / Org-Wide</option>
                   {locations.map((loc) => (
                     <option key={loc.id} value={loc.id}>{loc.code}</option>
                   ))}
                 </select>
-                <input className={ctrlCls} aria-label="Settlement Reference Number" placeholder="Settlement Reference #" value={settlementRef} onChange={(e) => setSettlementRef(e.target.value)} required />
-                <input className={ctrlCls} type="date" aria-label="Settlement Date" value={settlementDate} onChange={(e) => setSettlementDate(e.target.value)} required />
-                <input className={ctrlCls} type="number" step="0.01" aria-label="Actual Paid Amount (INR)" placeholder="Actual Paid ₹" value={actualPaidInr} onChange={(e) => setActualPaidInr(e.target.value)} required />
+                <input className={ctrlCls} aria-label="Settlement Reference Number" placeholder="Settlement Reference #" value={settlementRef} onChange={(e) => { setSettlementRef(e.target.value); setPreview(null); }} required />
+                <input className={ctrlCls} type="date" aria-label="Settlement Date" value={settlementDate} onChange={(e) => { setSettlementDate(e.target.value); setPreview(null); }} required />
+                <input className={ctrlCls} type="number" step="0.01" aria-label="Actual Paid Amount (INR)" placeholder="Actual Paid ₹" value={actualPaidInr} onChange={(e) => { setActualPaidInr(e.target.value); setPreview(null); }} required />
                 <div className="sm:col-span-6 rounded-[8px] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>

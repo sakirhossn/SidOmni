@@ -176,9 +176,14 @@ test.describe.serial('SidOmni Phase 07 Authenticated Returns, Finance & Analytic
     const ref = `E2E-SET-${Date.now()}`;
     await page.getByPlaceholder('Settlement Reference #').fill(ref);
     await page.getByPlaceholder('Actual Paid ₹').fill('180.00');
-    await page
-      .getByPlaceholder(/external_order_id/i)
-      .fill('external_order_id,gross_sales_inr,commission_inr,shipping_fee_inr,collection_fee_inr,ad_deduction_inr,refund_deduction_inr,tcs_inr,tds_inr,other_adjustment_inr\nE2E-UNMATCHED-1,200.00,20.00,0,0,0,0,0,0,0');
+    await page.locator('#settlement-file-input').setInputFiles({
+      name: 'e2e-settlement.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        'external_order_id,gross_sales_inr,commission_inr,shipping_fee_inr,collection_fee_inr,ad_deduction_inr,refund_deduction_inr,tcs_inr,tds_inr,other_adjustment_inr\nE2E-UNMATCHED-1,200.00,20.00,0,0,0,0,0,0,0',
+        'utf8',
+      ),
+    });
 
     await page.getByRole('button', { name: /Preview & Validate/i }).click();
     await expect(page.getByText(/Preview: 1 rows/i)).toBeVisible();

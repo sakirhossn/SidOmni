@@ -35,6 +35,43 @@ export class AdminController {
     });
   }
 
+  @RequirePermissions('user:read')
+  @Get('users')
+  async listUsers(@Req() req: AuthenticatedRequest) {
+    const auth = getAuthContext(req);
+    return this.prisma.runInTenant(auth.organizationId, async (tx) => {
+      const memberships = await tx.orgMembership.findMany({
+        where: { organizationId: auth.organizationId },
+        orderBy: [{ createdAt: 'asc' }],
+        include: {
+          user: { select: { id: true, email: true, fullName: true, mfaEnrolled: true, isActive: true } },
+          role: { select: { code: true, name: true } },
+        },
+      });
+      const locAccess = await tx.userLocationAccess.findMany({
+        where: { organizationId: auth.organizationId },
+        include: { location: { select: { code: true } } },
+      });
+      const locByUser = new Map<string, string[]>();
+      for (const la of locAccess) {
+        const list = locByUser.get(la.userId) ?? [];
+        list.push(la.location.code);
+        locByUser.set(la.userId, list);
+      }
+      return memberships.map((m) => ({
+        membershipId: m.id,
+        userId: m.userId,
+        email: m.user.email,
+        fullName: m.user.fullName,
+        mfaEnrolled: m.user.mfaEnrolled,
+        roleCode: m.role.code,
+        isActive: m.isActive && m.user.isActive,
+        locationCodes: locByUser.get(m.userId) ?? [],
+        createdAt: m.createdAt,
+      }));
+    });
+  }
+
   @RequirePermissions('role:assign')
   @RequireRecentAuth()
   @Patch('users/:userId/role')

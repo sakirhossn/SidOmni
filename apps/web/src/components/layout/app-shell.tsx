@@ -129,26 +129,29 @@ export function AppShell({
     if (!user) return;
     let active = true;
     apiFetch<{
-      kpis?: {
+      summary?: {
         pendingReturnRequestsCount?: number;
         lowStockCount?: number;
+      };
+      notificationPreferences?: {
+        notifyLowStock?: boolean;
       };
     }>('/finance/analytics')
       .then((res) => {
         if (!active) return;
         const next: Array<{ id: string; title: string; href: string; tone: 'warning' | 'info' | 'error' }> = [];
-        if ((res.kpis?.pendingReturnRequestsCount ?? 0) > 0) {
+        if ((res.summary?.pendingReturnRequestsCount ?? 0) > 0) {
           next.push({
             id: 'pending-returns',
-            title: `${String(res.kpis?.pendingReturnRequestsCount)} pending return/refund request(s)`,
+            title: `${String(res.summary?.pendingReturnRequestsCount)} pending return/refund request(s)`,
             href: '/orders/returns',
             tone: 'warning',
           });
         }
-        if ((res.kpis?.lowStockCount ?? 0) > 0) {
+        if ((res.notificationPreferences?.notifyLowStock ?? true) && (res.summary?.lowStockCount ?? 0) > 0) {
           next.push({
             id: 'low-stock',
-            title: `${String(res.kpis?.lowStockCount)} SKU(s) below safety stock`,
+            title: `${String(res.summary?.lowStockCount)} SKU(s) below safety stock`,
             href: '/inventory',
             tone: 'warning',
           });

@@ -31,6 +31,7 @@ const importSettlementSchema = z.object({
   csvText: z.string().max(2_000_000).optional(),
   fileName: z.string().trim().max(160).optional(),
   base64Data: z.string().max(4_000_000).optional(),
+  previewToken: z.string().trim().min(32).max(128).optional(),
   rows: z
     .array(
       z.object({
@@ -188,7 +189,15 @@ export class FinanceController {
     if (!parsed.success) {
       throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: parsed.error.issues[0]?.message ?? 'Invalid settlement payload' });
     }
-    return this.finance.importSettlement(getAuthContext(req), parsed.data, req.correlationId ?? 'finance');
+    if (!parsed.data.previewToken) {
+      throw new BadRequestException({
+        errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+        message: 'Settlement preview validation is required before importing.',
+      });
+    }
+    return this.finance.importSettlement(getAuthContext(req), parsed.data, req.correlationId ?? 'finance', {
+      requirePreviewToken: true,
+    });
   }
 
   @Post('settlements/lines/:lineId/resolve')

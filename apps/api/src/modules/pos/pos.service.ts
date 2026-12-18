@@ -598,8 +598,16 @@ export class PosService {
         }
 
         // Sequential GST invoice using shared InvoiceSequence FOR UPDATE helper
+        const orgSettings = await tx.organizationSettings.findUnique({
+          where: { organizationId: auth.organizationId },
+        });
         const fy = getIndianFinancialYear();
-        const invoiceNumber = await allocateNextInvoiceNumberInTx(tx, auth.organizationId, fy);
+        const invoiceNumber = await allocateNextInvoiceNumberInTx(
+          tx,
+          auth.organizationId,
+          fy,
+          orgSettings?.invoicePrefix || 'INV',
+        );
 
         const invoice = await tx.invoice.create({
           data: {
@@ -617,7 +625,15 @@ export class PosService {
             shippingPaise: 0n,
             totalPaise: grandTotal,
             gstSummaryJson: { gstType, cgstPaise: cgstTotal.toString(), sgstPaise: sgstTotal.toString(), igstPaise: igstTotal.toString() },
-            sellerSnapshotJson: { name: order.organization.name, posRegisterCode: session.register.code, posSessionNumber: session.sessionNumber },
+            sellerSnapshotJson: {
+              name: orgSettings?.legalName || order.organization.name,
+              displayName: order.organization.name,
+              gstin: orgSettings?.gstin ?? null,
+              pan: orgSettings?.pan ?? null,
+              receiptFooter: orgSettings?.receiptFooter ?? null,
+              posRegisterCode: session.register.code,
+              posSessionNumber: session.sessionNumber,
+            },
             customerSnapshotJson: { name: order.customer?.fullName ?? 'Walk-in Customer', gstin: order.customer?.gstin ?? null },
             itemsSnapshotJson: invoiceSnapshots as Prisma.InputJsonValue,
             issuedByUserId: auth.userId,

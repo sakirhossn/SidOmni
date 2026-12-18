@@ -159,6 +159,7 @@ export interface ReserveOrderItemInTxParams {
   correlationId: string;
   reason?: string;
   systemInternal?: boolean;
+  reservationExpiryHours?: number;
 }
 
 /**
@@ -240,7 +241,7 @@ export async function reserveOrderItemInTx(
       initialQty: needToReserve,
       reservedQty: needToReserve,
       status: 'ACTIVE',
-      expiresAt: new Date(Date.now() + 24 * 3600_000),
+      expiresAt: new Date(Date.now() + (params.reservationExpiryHours ?? 24) * 3600_000),
       componentSnapshotsJson: kitSnap as unknown as Prisma.InputJsonValue,
     },
   });
