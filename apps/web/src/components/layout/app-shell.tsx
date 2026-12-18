@@ -349,7 +349,7 @@ export function AppShell({
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[13px]">
               <Link
                 href="/overview"
-                className="font-medium text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
+                className="inline-flex min-h-[24px] shrink-0 whitespace-nowrap items-center font-medium text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
               >
                 SidOmni
               </Link>
@@ -368,7 +368,7 @@ export function AppShell({
                     ) : (
                       <Link
                         href={href}
-                        className="truncate text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
+                        className="inline-flex min-h-[24px] items-center truncate text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
                       >
                         {label}
                       </Link>
@@ -379,17 +379,17 @@ export function AppShell({
             </nav>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               variant="outline"
               size="sm"
               onClick={() => setCmdOpen(true)}
             >
               <Search className="h-4 w-4" aria-hidden="true" />
-              <span className="sr-only md:not-sr-only">Search</span>
+              <span className="sr-only lg:not-sr-only">Search</span>
               <kbd
                 aria-hidden="true"
-                className="hidden md:inline rounded border border-[var(--color-border)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--color-muted-foreground)]"
+                className="hidden lg:inline rounded border border-[var(--color-border)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--color-muted-foreground)]"
               >
                 Ctrl K
               </kbd>
@@ -399,12 +399,15 @@ export function AppShell({
               variant="outline"
               size="sm"
               onClick={() => setNotifOpen(true)}
-              aria-label={`Notifications (${String(alerts.length)})`}
+              aria-label={`Notifications: ${String(alerts.length)}`}
               className="relative"
             >
               <Bell className="h-4 w-4" aria-hidden="true" />
               {alerts.length > 0 && (
-                <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--color-primary)] px-1 text-[10px] font-semibold text-[var(--color-primary-foreground)]">
+                <span
+                  aria-hidden="true"
+                  className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--color-primary)] px-1 text-[10px] font-semibold text-[var(--color-primary-foreground)]"
+                >
                   {alerts.length}
                 </span>
               )}
@@ -430,15 +433,17 @@ export function AppShell({
                       ))}
                     </select>
                   ) : (
-                    <span className="max-w-[140px] truncate font-medium" title={`${user.email} · ${formatStatusLabel(user.role)}`}>
+                    <span className="max-w-[110px] xl:max-w-[150px] truncate font-medium" title={`${user.email} · ${formatStatusLabel(user.role)}`}>
                       {user.organizationName}
                     </span>
                   )}
                 </div>
-                <StatusIndicator
-                  tone={user.aal === 'aal2' ? 'success' : 'warning'}
-                  label={user.aal === 'aal2' ? 'MFA Verified' : 'MFA Pending'}
-                />
+                <span className="hidden lg:inline-flex">
+                  <StatusIndicator
+                    tone={user.aal === 'aal2' ? 'success' : 'warning'}
+                    label={user.aal === 'aal2' ? 'MFA Verified' : 'MFA Pending'}
+                  />
+                </span>
               </div>
             )}
 
