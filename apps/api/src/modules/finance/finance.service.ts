@@ -20,6 +20,7 @@ import {
 } from '@sidomni/database';
 import { Prisma } from '@sidomni/database';
 import { createHash } from 'node:crypto';
+import * as ExcelJS from 'exceljs';
 import type { AuthContext } from '../../security/auth.guard';
 import { PrismaService } from '../../prisma/prisma.service';
 import { parseCsvRecords } from '../imports/imports.service';
@@ -108,6 +109,67 @@ export class FinanceService {
         message: 'Requires refund:approve or purchasing:approve to reconcile settlements',
       });
     }
+  }
+
+  private async resolveSettlementCsvText(input: {
+    csvText?: string;
+    fileName?: string;
+    base64Data?: string;
+  }): Promise<string | undefined> {
+    if (input.csvText && input.csvText.trim().length > 0) {
+      return input.csvText;
+    }
+    if (!input.base64Data) return undefined;
+
+    const rawBase64 = input.base64Data.includes(',')
+      ? (input.base64Data.split(',')[1] ?? '')
+      : input.base64Data;
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (buffer.byteLength === 0) {
+      throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Uploaded settlement file is empty' });
+    }
+    if (buffer.byteLength > 2_500_000) {
+      throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Settlement file exceeds 2.5 MB limit' });
+    }
+
+    const lowerName = (input.fileName ?? '').toLowerCase();
+    if (lowerName.endsWith('.xlsx')) {
+      if (buffer.subarray(0, 2).toString('utf8') !== 'PK') {
+        throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Invalid XLSX file signature' });
+      }
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+      const sheet = workbook.worksheets[0];
+      if (!sheet) {
+        throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'XLSX file has no worksheets' });
+      }
+      const csvLines: string[] = [];
+      sheet.eachRow({ includeEmpty: false }, (row) => {
+        const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
+        const line = vals
+          .map((cell) => {
+            if (cell === null || cell === undefined) return '';
+            const rawVal =
+              typeof cell === 'object' && 'result' in cell
+                ? (cell as { result?: unknown }).result
+                : cell;
+            const str =
+              typeof rawVal === 'string' || typeof rawVal === 'number' || typeof rawVal === 'boolean'
+                ? String(rawVal)
+                : rawVal instanceof Date
+                  ? rawVal.toISOString()
+                  : '';
+            return str.includes(',') || str.includes('"') || str.includes('\n')
+              ? `"${str.replace(/"/g, '""')}"`
+              : str;
+          })
+          .join(',');
+        if (line.trim().length > 0) csvLines.push(line);
+      });
+      return csvLines.join('\n');
+    }
+
+    return buffer.toString('utf8');
   }
 
   private parseSettlementRows(input: { csvText?: string; rows?: SettlementRowInput[] }): SettlementRowInput[] {
@@ -511,6 +573,8 @@ export class FinanceService {
       settlementDate: string;
       actualPaidPaise: number;
       csvText?: string;
+      fileName?: string;
+      base64Data?: string;
       rows?: SettlementRowInput[];
     },
   ): Promise<unknown> {
@@ -518,13 +582,15 @@ export class FinanceService {
       throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires finance:read' });
     }
     this.assertCanReconcile(auth);
-    const rows = this.parseSettlementRows(input);
+    const resolvedCsv = await this.resolveSettlementCsvText(input);
+    const normalizedInput = { ...input, csvText: resolvedCsv };
+    const rows = this.parseSettlementRows(normalizedInput);
 
     try {
       const data = await this.prisma.runInTenant(auth.organizationId, async (tx) => {
         const lockKey = `${auth.organizationId}:${input.platform}:${input.channelAccountId ?? 'NONE'}`;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-        const evalRes = await this.evaluateSettlementRows(tx, auth, input, rows);
+        const evalRes = await this.evaluateSettlementRows(tx, auth, normalizedInput, rows);
         const warnings: string[] = [];
         if (evalRes.dupRef) warnings.push(`Duplicate settlement reference '${input.settlementRef}' already exists.`);
         if (evalRes.dupHash) warnings.push(`Identical settlement content already imported under '${evalRes.dupHash.settlementRef}'.`);
@@ -580,6 +646,8 @@ export class FinanceService {
       settlementDate: string;
       actualPaidPaise: number;
       csvText?: string;
+      fileName?: string;
+      base64Data?: string;
       rows?: SettlementRowInput[];
       notes?: string;
     },
@@ -589,13 +657,15 @@ export class FinanceService {
       throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires finance:read' });
     }
     this.assertCanReconcile(auth);
-    const rows = this.parseSettlementRows(input);
+    const resolvedCsv = await this.resolveSettlementCsvText(input);
+    const normalizedInput = { ...input, csvText: resolvedCsv };
+    const rows = this.parseSettlementRows(normalizedInput);
 
     try {
       const data = await this.prisma.runInTenant(auth.organizationId, async (tx) => {
         const lockKey = `${auth.organizationId}:${input.platform}:${input.channelAccountId ?? 'NONE'}`;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-        const evalRes = await this.evaluateSettlementRows(tx, auth, input, rows);
+        const evalRes = await this.evaluateSettlementRows(tx, auth, normalizedInput, rows);
         if (evalRes.dupRef) {
           throw new ConflictException({
             errorCode: API_ERROR_CODES.CONFLICT,

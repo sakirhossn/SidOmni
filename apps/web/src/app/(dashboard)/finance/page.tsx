@@ -188,7 +188,8 @@ export default function FinancePage() {
   const [settlementRef, setSettlementRef] = useState('');
   const [settlementDate, setSettlementDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [actualPaidInr, setActualPaidInr] = useState('0.00');
-  const [csvText, setCsvText] = useState('');
+  const [settlementFileName, setSettlementFileName] = useState('');
+  const [settlementBase64, setSettlementBase64] = useState('');
   const [preview, setPreview] = useState<SettlementPreviewResponse | null>(null);
 
   // Active settlement detail / resolution / reconciliation / correction
@@ -400,11 +401,18 @@ export default function FinancePage() {
         <div className="space-y-6">
           {canReconcile && (
             <Card>
-              <h2 className="mb-3 text-[16px] font-semibold">Preview &amp; Import Marketplace Settlement CSV</h2>
+              <h2 className="mb-1 text-[16px] font-semibold">Upload, Validate &amp; Import Marketplace Settlement</h2>
+              <p className="mb-4 text-[13px] text-[var(--color-muted-foreground)]">
+                Upload a marketplace settlement CSV or XLSX file, run validation preview, and verify matched orders and fees before importing.
+              </p>
               <form
                 className="grid gap-3 sm:grid-cols-6"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (!preview || !preview.valid) {
+                    setError('Please upload a settlement file and pass Preview & Validate before importing.');
+                    return;
+                  }
                   setBusyKey('imp-set');
                   setError(null);
                   setStatusMsg(null);
@@ -418,13 +426,15 @@ export default function FinancePage() {
                       settlementRef,
                       settlementDate,
                       actualPaidPaise,
-                      csvText,
+                      fileName: settlementFileName,
+                      base64Data: settlementBase64,
                     }),
                   })
                     .then(() => {
                       setStatusMsg(`Settlement ${settlementRef} imported.`);
                       setSettlementRef('');
-                      setCsvText('');
+                      setSettlementFileName('');
+                      setSettlementBase64('');
                       setPreview(null);
                       return load();
                     })
@@ -460,19 +470,55 @@ export default function FinancePage() {
                 <input className={ctrlCls} aria-label="Settlement Reference Number" placeholder="Settlement Reference #" value={settlementRef} onChange={(e) => setSettlementRef(e.target.value)} required />
                 <input className={ctrlCls} type="date" aria-label="Settlement Date" value={settlementDate} onChange={(e) => setSettlementDate(e.target.value)} required />
                 <input className={ctrlCls} type="number" step="0.01" aria-label="Actual Paid Amount (INR)" placeholder="Actual Paid ₹" value={actualPaidInr} onChange={(e) => setActualPaidInr(e.target.value)} required />
-                <textarea
-                  aria-label="Settlement CSV Data"
-                  className="sm:col-span-6 min-h-[96px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 font-mono text-[12px]"
-                  placeholder="external_order_id,transaction_id,gross_sales_inr,commission_inr,shipping_fee_inr,collection_fee_inr,ad_deduction_inr,refund_deduction_inr,tcs_inr,tds_inr,other_adjustment_inr"
-                  value={csvText}
-                  onChange={(e) => setCsvText(e.target.value)}
-                  required
-                />
+                <div className="sm:col-span-6 rounded-[8px] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <label htmlFor="settlement-file-input" className="block text-[13px] font-medium">
+                        Settlement File (CSV or XLSX) <span className="text-[var(--color-error)]">*</span>
+                      </label>
+                      <p className="mt-0.5 text-[12px] text-[var(--color-muted-foreground)]">
+                        {settlementFileName
+                          ? `Selected: ${settlementFileName}`
+                          : 'Required columns: external_order_id, gross_sales_inr, commission_inr, shipping_fee_inr, collection_fee_inr, ad_deduction_inr, refund_deduction_inr, tcs_inr, tds_inr'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={`data:text/csv;charset=utf-8,${encodeURIComponent('external_order_id,transaction_id,gross_sales_inr,commission_inr,shipping_fee_inr,collection_fee_inr,ad_deduction_inr,refund_deduction_inr,tcs_inr,tds_inr,other_adjustment_inr\nAMZ-UAT-408-1001,TXN-1001,3776.85,377.69,80.00,25.00,0.00,0.00,35.97,35.97,0.00\n')}`}
+                        download="sidomni-settlement-template.csv"
+                        className="inline-flex h-9 items-center rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[12px] font-medium hover:bg-[var(--color-surface-secondary)]"
+                      >
+                        Sample CSV Template
+                      </a>
+                      <label className="inline-flex h-9 cursor-pointer items-center rounded-[8px] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-[var(--color-primary-foreground)] hover:bg-[var(--color-primary-hover)]">
+                        <span>{settlementFileName ? 'Change File' : 'Choose CSV / XLSX'}</span>
+                        <input
+                          id="settlement-file-input"
+                          type="file"
+                          accept=".csv,.xlsx"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setError(null);
+                            setPreview(null);
+                            setSettlementFileName(file.name);
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              setSettlementBase64(typeof reader.result === 'string' ? reader.result : '');
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
                 <div className="sm:col-span-6 flex flex-wrap gap-2">
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={busyKey === 'prev-set' || !csvText.trim() || !settlementRef.trim()}
+                    disabled={busyKey === 'prev-set' || !settlementBase64 || !settlementRef.trim()}
                     onClick={() => {
                       setBusyKey('prev-set');
                       setError(null);
@@ -486,7 +532,8 @@ export default function FinancePage() {
                           settlementRef,
                           settlementDate,
                           actualPaidPaise,
-                          csvText,
+                          fileName: settlementFileName,
+                          base64Data: settlementBase64,
                         }),
                       })
                         .then((res) => setPreview(res))
@@ -497,7 +544,7 @@ export default function FinancePage() {
                     <Eye className="h-4 w-4" aria-hidden="true" />
                     Preview &amp; Validate
                   </Button>
-                  <Button type="submit" disabled={busyKey === 'imp-set'}>
+                  <Button type="submit" disabled={busyKey === 'imp-set' || !preview || !preview.valid}>
                     Import Settlement
                   </Button>
                 </div>

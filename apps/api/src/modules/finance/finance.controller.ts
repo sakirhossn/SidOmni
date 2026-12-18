@@ -29,6 +29,8 @@ const importSettlementSchema = z.object({
   settlementDate: z.string().min(1),
   actualPaidPaise: z.number().int().min(-1_000_000_000_00).max(1_000_000_000_00),
   csvText: z.string().max(2_000_000).optional(),
+  fileName: z.string().trim().max(160).optional(),
+  base64Data: z.string().max(4_000_000).optional(),
   rows: z
     .array(
       z.object({

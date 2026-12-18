@@ -128,7 +128,8 @@ export default function StockMovementsPage() {
                 <TableHeadCell>Type</TableHeadCell>
                 <TableHeadCell>SKU</TableHeadCell>
                 <TableHeadCell>Location</TableHeadCell>
-                <TableHeadCell numeric>Qty Delta</TableHeadCell>
+                <TableHeadCell numeric>Physical Delta</TableHeadCell>
+                <TableHeadCell numeric>Reserved Delta</TableHeadCell>
                 <TableHeadCell numeric>After Physical</TableHeadCell>
                 <TableHeadCell numeric>Total Cost</TableHeadCell>
                 <TableHeadCell>Reason</TableHeadCell>
@@ -138,7 +139,7 @@ export default function StockMovementsPage() {
             <tbody>
               {movements.map((m) => (
                 <tr key={m.id}>
-                  <TableCell>{new Date(m.createdAt).toLocaleString()}</TableCell>
+                  <TableCell>{new Date(m.createdAt).toLocaleString('en-IN')}</TableCell>
                   <TableCell>
                     <StatusIndicator
                       tone={m.movementType === 'REVERSAL' ? 'warning' : getStatusTone(m.movementType)}
@@ -148,6 +149,7 @@ export default function StockMovementsPage() {
                   <TableCell mono>{m.variant?.masterSku ?? '—'}</TableCell>
                   <TableCell mono>{m.location?.code ?? '—'}</TableCell>
                   <TableCell numeric>{m.quantityDelta > 0 ? `+${String(m.quantityDelta)}` : m.quantityDelta}</TableCell>
+                  <TableCell numeric>{m.reservedDelta > 0 ? `+${String(m.reservedDelta)}` : m.reservedDelta}</TableCell>
                   <TableCell numeric>{m.balanceAfterPhysical}</TableCell>
                   <TableCell numeric>{m.totalCostPaise !== undefined ? formatInrFromPaise(m.totalCostPaise) : '—'}</TableCell>
                   <TableCell>{m.reason}</TableCell>

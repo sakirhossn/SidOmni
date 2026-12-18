@@ -26,6 +26,8 @@ import { PosController } from './modules/pos/pos.controller';
 import { PosService } from './modules/pos/pos.service';
 import { PurchasingController } from './modules/purchasing/purchasing.controller';
 import { PurchasingService } from './modules/purchasing/purchasing.service';
+import { SettingsController } from './modules/settings/settings.controller';
+import { SettingsService } from './modules/settings/settings.service';
 import { WmsController } from './modules/wms/wms.controller';
 import { WmsService } from './modules/wms/wms.service';
 import { PrismaService } from './prisma/prisma.service';
@@ -58,6 +60,7 @@ import { RbacGuard } from './security/rbac.guard';
     PurchasingController,
     PosController,
     FinanceController,
+    SettingsController,
   ],
   providers: [
     PrismaService,
@@ -73,6 +76,7 @@ import { RbacGuard } from './security/rbac.guard';
     PurchasingService,
     PosService,
     FinanceService,
+    SettingsService,
     { provide: APP_FILTER, useClass: SafeExceptionFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },

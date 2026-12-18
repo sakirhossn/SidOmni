@@ -357,11 +357,17 @@ export default function ChannelsPage() {
                           <StatusIndicator tone={accountStatusTone(acct.status)} label={accountStatusLabel(acct.status)} />
                         </div>
                         <p className="mt-1 font-mono text-[12px] text-[var(--color-muted-foreground)]">
-                          {acct.storeDomain ?? 'No domain'} · Key {acct.credentialKeyVersion} · Last sync:{' '}
-                          {acct.lastSyncAt ? new Date(acct.lastSyncAt).toLocaleString('en-IN') : 'Never'}
+                          {acct.integrationMode === 'FILE_BASED' || acct.status === 'FILE_BASED'
+                            ? `File-based integration (CSV / Excel) · Last import: ${acct.lastSyncAt ? new Date(acct.lastSyncAt).toLocaleString('en-IN') : 'Never'}`
+                            : `${acct.storeDomain ?? 'No domain'} · Key ${acct.credentialKeyVersion} · Last sync: ${acct.lastSyncAt ? new Date(acct.lastSyncAt).toLocaleString('en-IN') : 'Never'}`}
                         </p>
                         {acct.lastError && (
                           <p className="mt-1 text-[12px] text-[var(--color-error)]">{acct.lastError}</p>
+                        )}
+                        {acct.status === 'API_ACCESS_PENDING' && (
+                          <p className="mt-1 text-[12px] text-[var(--color-warning)]">
+                            Action required: Configure authorized {acct.platform} API credentials before testing connection or syncing.
+                          </p>
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -450,7 +456,7 @@ export default function ChannelsPage() {
                             <span>Push Inventory</span>
                           </Button>
                         )}
-                        {canEditCredentials && (
+                        {canEditCredentials && acct.integrationMode !== 'FILE_BASED' && acct.status !== 'FILE_BASED' && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -469,7 +475,7 @@ export default function ChannelsPage() {
                             <span>Rotate Key</span>
                           </Button>
                         )}
-                        {canEditCredentials && (
+                        {canEditCredentials && acct.integrationMode !== 'FILE_BASED' && acct.status !== 'FILE_BASED' && (
                           <Button
                             size="sm"
                             variant="destructive"
