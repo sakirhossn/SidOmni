@@ -10,6 +10,7 @@ import { InputField } from '@/components/ui/input';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch, formatInrFromPaise } from '@/lib/api-client';
+import { formatStatusLabel, getStatusTone } from '@/lib/presentation';
 
 interface MovementRow {
   id: string;
@@ -97,15 +98,18 @@ export default function StockMovementsPage() {
           className="min-h-[40px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]"
         >
           <option value="">All Movement Types</option>
-          <option value="OPENING_STOCK">OPENING_STOCK</option>
-          <option value="STOCK_RECEIPT">STOCK_RECEIPT</option>
-          <option value="STOCK_ISSUE">STOCK_ISSUE</option>
-          <option value="POSITIVE_ADJUSTMENT">POSITIVE_ADJUSTMENT</option>
-          <option value="NEGATIVE_ADJUSTMENT">NEGATIVE_ADJUSTMENT</option>
-          <option value="DAMAGE_MARK">DAMAGE_MARK</option>
-          <option value="TRANSFER_DISPATCH">TRANSFER_DISPATCH</option>
-          <option value="TRANSFER_RECEIPT">TRANSFER_RECEIPT</option>
-          <option value="REVERSAL">REVERSAL</option>
+          <option value="OPENING_STOCK">Opening Stock</option>
+          <option value="STOCK_RECEIPT">Stock Receipt</option>
+          <option value="STOCK_ISSUE">Stock Issue</option>
+          <option value="POSITIVE_ADJUSTMENT">Positive Adjustment</option>
+          <option value="NEGATIVE_ADJUSTMENT">Negative Adjustment</option>
+          <option value="DAMAGE_MARK">Damaged Stock</option>
+          <option value="DAMAGE_RECOVER">Damaged Recovery</option>
+          <option value="TRANSFER_DISPATCH">Transfer Dispatch</option>
+          <option value="TRANSFER_RECEIPT">Transfer Receipt</option>
+          <option value="RESERVE">Order Reservation</option>
+          <option value="RELEASE">Reservation Release</option>
+          <option value="REVERSAL">Reversal</option>
         </select>
       </div>
 
@@ -136,7 +140,10 @@ export default function StockMovementsPage() {
                 <tr key={m.id}>
                   <TableCell>{new Date(m.createdAt).toLocaleString()}</TableCell>
                   <TableCell>
-                    <StatusIndicator tone={m.movementType === 'REVERSAL' ? 'warning' : 'info'} label={m.movementType} />
+                    <StatusIndicator
+                      tone={m.movementType === 'REVERSAL' ? 'warning' : getStatusTone(m.movementType)}
+                      label={formatStatusLabel(m.movementType)}
+                    />
                   </TableCell>
                   <TableCell mono>{m.variant?.masterSku ?? '—'}</TableCell>
                   <TableCell mono>{m.location?.code ?? '—'}</TableCell>

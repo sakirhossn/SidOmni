@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InputField } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/states';
+import { getApiUrl } from '@/lib/api-client';
+import { getSafeRedirectPath } from '@/lib/auth-redirect';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
 const REASON_MESSAGES: Record<string, string> = {
@@ -19,12 +21,14 @@ const REASON_MESSAGES: Record<string, string> = {
   session_expired: 'Your session expired due to timeout. Please sign in again.',
   session_revoked: 'Your session was revoked. Please sign in again.',
   mfa_required: 'Two-factor authentication (MFA) is required for your role.',
+  js_required: 'JavaScript is required to complete secure sign-in. Please wait for the page to finish loading and try again.',
 };
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const reason = searchParams.get('reason') ?? '';
+  const nextPath = getSafeRedirectPath(searchParams.get('next'));
   const reasonMessage = REASON_MESSAGES[reason] ?? null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -35,7 +39,7 @@ function LoginForm() {
   const [submitting, setSubmitting] = useState(false);
 
   const exchangeSession = async (accessToken: string) => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+    const apiUrl = getApiUrl();
     const csrfRes = await fetch(`${apiUrl}/api/v1/auth/csrf`, { credentials: 'include' });
     const csrfData = (await csrfRes.json()) as { csrfToken?: string };
 
@@ -53,7 +57,7 @@ function LoginForm() {
       const errBody = (await res.json().catch(() => ({}))) as { message?: string };
       throw new Error(errBody.message ?? 'Unable to establish application session');
     }
-    router.push('/overview');
+    router.push(nextPath);
   };
 
   const handlePasswordSignIn = async (e: React.FormEvent) => {
@@ -69,9 +73,15 @@ function LoginForm() {
         );
       }
 
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+      const apiUrl = getApiUrl();
       const csrfRes = await fetch(`${apiUrl}/api/v1/auth/csrf`, { credentials: 'include' });
-      const csrfData = (await csrfRes.json()) as { csrfToken?: string };
+      if (!csrfRes.ok) {
+        if (csrfRes.status >= 500) {
+          throw new Error('Authentication service is temporarily unavailable. Please try again in a moment.');
+        }
+        throw new Error('Unable to initialize secure sign-in session. Please refresh and try again.');
+      }
+      const csrfData = (await csrfRes.json().catch(() => ({}))) as { csrfToken?: string };
 
       const loginRes = await fetch(`${apiUrl}/api/v1/auth/login`, {
         method: 'POST',
@@ -84,8 +94,18 @@ function LoginForm() {
       });
 
       if (!loginRes.ok) {
+        if (loginRes.status >= 500) {
+          throw new Error('Authentication service is temporarily unavailable. Please try again in a moment.');
+        }
+        if (loginRes.status === 429) {
+          throw new Error('Too many sign-in attempts. Please wait a moment and try again.');
+        }
         const errBody = (await loginRes.json().catch(() => ({}))) as { message?: string };
-        throw new Error(errBody.message ?? 'Invalid email or password');
+        throw new Error(
+          loginRes.status === 401
+            ? (errBody.message ?? 'Invalid email or password')
+            : (errBody.message ?? 'Sign-in could not be completed. Please try again.'),
+        );
       }
 
       const { accessToken, refreshToken } = (await loginRes.json()) as {
@@ -197,7 +217,7 @@ function LoginForm() {
           )}
 
           {!mfaFactorId ? (
-            <form onSubmit={handlePasswordSignIn} className="space-y-4">
+            <form method="post" action="/api/auth/login" onSubmit={handlePasswordSignIn} className="space-y-4">
               <InputField
                 label="Work Email"
                 type="email"
@@ -223,10 +243,12 @@ function LoginForm() {
               </Button>
             </form>
           ) : (
-            <form onSubmit={handleMfaVerify} className="space-y-4">
+            <form method="post" action="/api/auth/login" onSubmit={handleMfaVerify} className="space-y-4">
               <InputField
                 label="6-Digit Authenticator Code"
                 type="text"
+                name="totpCode"
+                autoComplete="one-time-code"
                 inputMode="numeric"
                 pattern="[0-9]{6}"
                 maxLength={6}

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getIndianFinancialYear, hasPermission, type RoleCode } from '@sidomni/shared';
 import { CheckCircle2, Download, Eye, FileSpreadsheet, IndianRupee, Landmark } from 'lucide-react';
+import { formatInrFromPaise as formatInr } from '@/lib/presentation';
 import { apiFetch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -143,9 +144,7 @@ interface GstReportResponse {
   rateSummary: Array<{ gstRateBps: number; taxablePaise: string; totalTaxPaise: string }>;
 }
 
-function formatInr(paise: string | number | bigint): string {
-  return `₹${(Number(paise) / 100).toFixed(2)}`;
-}
+// Uses shared Indian currency formatter from @/lib/presentation
 
 function statusTone(s: string): 'success' | 'warning' | 'error' | 'neutral' {
   if (s === 'RECONCILED' || s === 'MATCHED' || s === 'MANUALLY_RECONCILED' || s === 'PAID' || s === 'DELIVERED') return 'success';

@@ -3,6 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeGstLine, hasPermission, type RoleCode } from '@sidomni/shared';
 import { CreditCard, History, Lock, Minus, Plus, Printer, Search, ShoppingCart, Trash2, Unlock } from 'lucide-react';
+import {
+  extractCollectionArray,
+  parsePosCustomersResponse,
+  type CollectionLoadStatus,
+  type PosCustomerOption,
+} from '@/lib/pos-contracts';
+import { formatInrFromPaise as formatInr } from '@/lib/presentation';
 import { apiFetch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -56,10 +63,7 @@ interface LocationOption {
   name: string;
 }
 
-interface CustomerOption {
-  id: string;
-  fullName: string;
-}
+type CustomerOption = PosCustomerOption;
 
 interface PosCatalogVariant {
   id: string;
@@ -85,9 +89,7 @@ interface PosCheckoutResponse {
   invoice?: { invoiceNumber: string };
 }
 
-function formatInr(paise: number | string | bigint): string {
-  return `₹${(Number(paise) / 100).toFixed(2)}`;
-}
+// Uses shared Indian currency formatter from @/lib/presentation
 
 const ctrlCls =
   'min-h-[44px] sm:min-h-[38px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px]';
@@ -99,6 +101,8 @@ export default function PosPage() {
   const [sessions, setSessions] = useState<PosSessionRecord[]>([]);
   const [locations, setLocations] = useState<LocationOption[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [customersStatus, setCustomersStatus] = useState<CollectionLoadStatus>('loading');
+  const [customersNotice, setCustomersNotice] = useState<string | null>(null);
   const [sales, setSales] = useState<PosSaleRecord[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>('');
   const [loading, setLoading] = useState(true);
@@ -126,21 +130,43 @@ export default function PosPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setCustomersStatus('loading');
+    setCustomersNotice(null);
     try {
-      const [me, regList, sessList, locs, custs, saleList] = await Promise.all([
+      const [me, regRaw, sessRaw, locsRaw, custRes, saleRaw] = await Promise.all([
         apiFetch<{ role: RoleCode | null }>('/auth/me').catch(() => ({ role: null })),
-        apiFetch<PosRegisterRecord[]>('/pos/registers'),
-        apiFetch<PosSessionRecord[]>('/pos/sessions'),
-        apiFetch<{ data: LocationOption[] }>('/locations'),
-        apiFetch<{ data: CustomerOption[] }>('/orders/customers').catch(() => ({ data: [] as CustomerOption[] })),
-        apiFetch<PosSaleRecord[]>('/pos/sales'),
+        apiFetch<unknown>('/pos/registers'),
+        apiFetch<unknown>('/pos/sessions'),
+        apiFetch<unknown>('/locations'),
+        apiFetch<unknown>('/orders/customers')
+          .then((payload) => ({ ok: true as const, payload }))
+          .catch((err: unknown) => ({
+            ok: false as const,
+            message: err instanceof Error ? err.message : 'Unable to load registered customers',
+          })),
+        apiFetch<unknown>('/pos/sales'),
       ]);
+      const regList = (extractCollectionArray(regRaw) ?? []) as PosRegisterRecord[];
+      const sessList = (extractCollectionArray(sessRaw) ?? []) as PosSessionRecord[];
+      const locList = (extractCollectionArray(locsRaw) ?? []) as LocationOption[];
+      const saleList = (extractCollectionArray(saleRaw) ?? []) as PosSaleRecord[];
+
       if (me.role) setRole(me.role);
       setRegisters(regList);
       setSessions(sessList);
-      setLocations(locs.data);
-      setCustomers(custs.data);
+      setLocations(locList);
       setSales(saleList);
+
+      if (custRes.ok) {
+        const parsedCusts = parsePosCustomersResponse(custRes.payload);
+        setCustomers(parsedCusts.customers);
+        setCustomersStatus(parsedCusts.status);
+        setCustomersNotice(parsedCusts.error);
+      } else {
+        setCustomers([]);
+        setCustomersStatus('failed');
+        setCustomersNotice(`${custRes.message}. Walk-in billing remains available.`);
+      }
 
       const openSess = sessList.find((s) => s.status === 'OPEN');
       if (openSess) {
@@ -149,7 +175,7 @@ export default function PosPage() {
       } else {
         setActiveSessionId('');
       }
-      if (!regLocId && locs.data[0]?.id) setRegLocId(locs.data[0].id);
+      if (!regLocId && locList[0]?.id) setRegLocId(locList[0].id);
       if (!openRegId && regList[0]?.id) setOpenRegId(regList[0].id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load POS');
@@ -462,7 +488,10 @@ export default function PosPage() {
                 <select className={ctrlCls} aria-label="Customer" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
                   <option value="">Walk-in Customer</option>
                   {customers.map((c) => (
-                    <option key={c.id} value={c.id}>{c.fullName}</option>
+                    <option key={c.id} value={c.id}>
+                      {c.fullName}
+                      {c.phone ? ` (${c.phone})` : ''}
+                    </option>
                   ))}
                 </select>
                 <select
@@ -475,6 +504,16 @@ export default function PosPage() {
                   <option value="INTER_STATE">Inter-State (IGST)</option>
                 </select>
               </div>
+              {customersStatus === 'empty' && (
+                <p className="mt-1.5 text-[12px] text-[var(--color-muted-foreground)]">
+                  No registered customers found. Walk-in billing is active.
+                </p>
+              )}
+              {(customersStatus === 'failed' || customersStatus === 'malformed') && customersNotice && (
+                <p role="status" className="mt-1.5 text-[12px] text-[var(--color-warning)]">
+                  {customersNotice}
+                </p>
+              )}
 
               <div className="mt-4 space-y-2">
                 {cart.length === 0 ? (

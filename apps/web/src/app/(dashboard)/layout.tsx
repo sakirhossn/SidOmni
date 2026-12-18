@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import React from 'react';
 import { AppShell, type ShellUserSummary } from '@/components/layout/app-shell';
 import type { ThemeMode } from '@/components/theme/theme-toggle';
+import { getApiUrl } from '@/lib/api-client';
 
 interface AuthMeResponse {
   userId: string;
@@ -26,7 +27,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     redirect('/login?reason=session_missing');
   }
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+  const apiUrl = getApiUrl();
   let verifiedUser: ShellUserSummary | null = null;
 
   try {

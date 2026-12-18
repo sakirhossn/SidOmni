@@ -8,6 +8,7 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { InputField } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/states';
+import { getApiUrl } from '@/lib/api-client';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
 export default function SecuritySettingsPage() {
@@ -43,7 +44,7 @@ export default function SecuritySettingsPage() {
       return;
     }
 
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+    const apiUrl = getApiUrl();
     const csrf = await fetchCsrfToken(apiUrl);
 
     const chalRes = await fetch(`${apiUrl}/api/v1/auth/step-up/challenge`, {
@@ -231,7 +232,7 @@ export default function SecuritySettingsPage() {
           <Button
             variant="destructive"
             onClick={async () => {
-              const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+              const apiUrl = getApiUrl();
               const csrf = await fetchCsrfToken(apiUrl);
               const res = await fetch(`${apiUrl}/api/v1/auth/sessions/revoke-all`, {
                 method: 'POST',

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
-import { reserveOrderItemInTx, cancelOrderInTx } from '../oms-core.js';
+import { reserveOrderItemInTx, cancelOrderInTx, recalculateOrderFulfilmentStatusInTx } from '../oms-core.js';
 import { computeIdempotencyHash, DomainError } from '../inventory-core.js';
 
 describe('oms-core reservation idempotency', () => {
@@ -114,6 +114,49 @@ describe('oms-core reservation idempotency', () => {
     ).rejects.toThrow(DomainError);
 
     expect(updateOrderItem).not.toHaveBeenCalled();
+    expect(updateOrder).not.toHaveBeenCalled();
+  });
+
+  it('reverts ALLOCATED order to CONFIRMED when all reservations expire (BUG-002)', async () => {
+    const updateOrder = vi.fn().mockResolvedValue({});
+    const tx = {
+      order: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'ord-1',
+          status: 'ALLOCATED',
+          allocatedLocationId: 'loc-1',
+          confirmedAt: new Date('2026-12-17T00:00:00Z'),
+          items: [{ quantity: 2, reservedQty: 0, shippedQty: 0, cancelledQty: 0 }],
+        }),
+        update: updateOrder,
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    const res = await recalculateOrderFulfilmentStatusInTx(tx, 'org-1', 'ord-1');
+    expect(res).toEqual({ previousStatus: 'ALLOCATED', nextStatus: 'CONFIRMED', changed: true });
+    expect(updateOrder).toHaveBeenCalledWith({
+      where: { id: 'ord-1' },
+      data: { status: 'CONFIRMED', allocatedLocationId: null },
+    });
+  });
+
+  it('preserves PARTIALLY_SHIPPED when shippedQty > 0 and reservedQty === 0', async () => {
+    const updateOrder = vi.fn().mockResolvedValue({});
+    const tx = {
+      order: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'ord-2',
+          status: 'PARTIALLY_SHIPPED',
+          allocatedLocationId: 'loc-1',
+          confirmedAt: new Date('2026-12-17T00:00:00Z'),
+          items: [{ quantity: 3, reservedQty: 0, shippedQty: 1, cancelledQty: 0 }],
+        }),
+        update: updateOrder,
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    const res = await recalculateOrderFulfilmentStatusInTx(tx, 'org-1', 'ord-2');
+    expect(res).toEqual({ previousStatus: 'PARTIALLY_SHIPPED', nextStatus: 'PARTIALLY_SHIPPED', changed: false });
     expect(updateOrder).not.toHaveBeenCalled();
   });
 });

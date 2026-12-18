@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Barcode,
+  Bell,
   Boxes,
   Building2,
   ChevronRight,
@@ -42,6 +43,7 @@ import { Button } from '../ui/button';
 import { Dialog } from '../ui/dialog';
 import { OfflineBanner } from '../ui/states';
 import { apiFetch } from '@/lib/api-client';
+import { formatBreadcrumbSegment, formatStatusLabel } from '@/lib/presentation';
 
 interface NavItem {
   href: string;
@@ -119,7 +121,45 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [alerts, setAlerts] = useState<Array<{ id: string; title: string; href: string; tone: 'warning' | 'info' | 'error' }>>([]);
   const mobileDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    apiFetch<{
+      kpis?: {
+        pendingReturnRequestsCount?: number;
+        lowStockCount?: number;
+      };
+    }>('/finance/analytics')
+      .then((res) => {
+        if (!active) return;
+        const next: Array<{ id: string; title: string; href: string; tone: 'warning' | 'info' | 'error' }> = [];
+        if ((res.kpis?.pendingReturnRequestsCount ?? 0) > 0) {
+          next.push({
+            id: 'pending-returns',
+            title: `${String(res.kpis?.pendingReturnRequestsCount)} pending return/refund request(s)`,
+            href: '/orders/returns',
+            tone: 'warning',
+          });
+        }
+        if ((res.kpis?.lowStockCount ?? 0) > 0) {
+          next.push({
+            id: 'low-stock',
+            title: `${String(res.kpis?.lowStockCount)} SKU(s) below safety stock`,
+            href: '/inventory',
+            tone: 'warning',
+          });
+        }
+        setAlerts(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   useEffect(() => {
     const dialog = mobileDialogRef.current;
@@ -165,10 +205,11 @@ export function AppShell({
                   key={href}
                   href={href}
                   onClick={onNavigate}
+                  title={collapsed ? label : undefined}
                   aria-current={isActive ? 'page' : undefined}
                   className={`flex min-h-[44px] sm:min-h-[36px] items-center gap-3 rounded-[8px] px-3 text-[14px] font-medium transition-colors duration-150 ${
                     isActive
-                      ? 'bg-[var(--color-sidebar-selected)] text-[var(--color-accent-soft)]'
+                      ? 'bg-[var(--color-sidebar-selected)] text-[var(--color-accent-soft)] shadow-[inset_2px_0_0_0_var(--color-accent-soft)]'
                       : 'text-[var(--color-sidebar-foreground)] hover:bg-white/10'
                   }`}
                 >
@@ -195,8 +236,8 @@ export function AppShell({
       {/* Desktop Collapsible Sidebar */}
       <aside
         aria-label="Sidebar"
-        className={`hidden lg:flex flex-col border-r border-[var(--color-sidebar-border)] bg-[var(--color-sidebar)] text-[var(--color-sidebar-foreground)] transition-[width] duration-150 ${
-          collapsed ? 'w-[64px]' : 'w-[240px]'
+        className={`hidden lg:sticky lg:top-0 lg:flex lg:h-screen flex-col border-r border-[var(--color-sidebar-border)] bg-[var(--color-sidebar)] text-[var(--color-sidebar-foreground)] transition-[width] duration-150 ${
+          collapsed ? 'w-[64px]' : 'w-[244px]'
         }`}
       >
         <div className="flex h-[56px] items-center justify-between border-b border-[var(--color-sidebar-border)] px-3">
@@ -289,7 +330,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <OfflineBanner />
 
-        <header className="flex h-[56px] items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4">
+        <header className="sticky top-0 z-30 flex h-[56px] items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4">
           <div className="flex min-w-0 items-center gap-3">
             <Button
               variant="ghost"
@@ -309,23 +350,29 @@ export function AppShell({
               >
                 SidOmni
               </Link>
-              {segments.map((seg, idx) => (
-                <React.Fragment key={seg}>
-                  <ChevronRight
-                    className="h-3.5 w-3.5 shrink-0 text-[var(--color-muted-foreground)]"
-                    aria-hidden="true"
-                  />
-                  <span
-                    className={`truncate capitalize ${
-                      idx === segments.length - 1
-                        ? 'font-semibold text-[var(--color-foreground)]'
-                        : 'text-[var(--color-muted-foreground)]'
-                    }`}
-                  >
-                    {seg.replace(/-/g, ' ')}
-                  </span>
-                </React.Fragment>
-              ))}
+              {segments.map((seg, idx) => {
+                const href = '/' + segments.slice(0, idx + 1).join('/');
+                const isLast = idx === segments.length - 1;
+                const label = formatBreadcrumbSegment(seg);
+                return (
+                  <React.Fragment key={href}>
+                    <ChevronRight
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--color-muted-foreground)]"
+                      aria-hidden="true"
+                    />
+                    {isLast ? (
+                      <span className="truncate font-semibold text-[var(--color-foreground)]">{label}</span>
+                    ) : (
+                      <Link
+                        href={href}
+                        className="truncate text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
+                      >
+                        {label}
+                      </Link>
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </nav>
           </div>
 
@@ -343,6 +390,21 @@ export function AppShell({
               >
                 Ctrl K
               </kbd>
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setNotifOpen(true)}
+              aria-label={`Notifications (${String(alerts.length)})`}
+              className="relative"
+            >
+              <Bell className="h-4 w-4" aria-hidden="true" />
+              {alerts.length > 0 && (
+                <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--color-primary)] px-1 text-[10px] font-semibold text-[var(--color-primary-foreground)]">
+                  {alerts.length}
+                </span>
+              )}
             </Button>
 
             <ThemeToggle initialTheme={initialTheme} />
@@ -365,7 +427,9 @@ export function AppShell({
                       ))}
                     </select>
                   ) : (
-                    <span className="max-w-[120px] truncate font-medium">{user.organizationName}</span>
+                    <span className="max-w-[140px] truncate font-medium" title={`${user.email} · ${formatStatusLabel(user.role)}`}>
+                      {user.organizationName}
+                    </span>
                   )}
                 </div>
                 <StatusIndicator
@@ -387,10 +451,39 @@ export function AppShell({
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-6">
+        <main id="main-content" className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
           {children}
         </main>
       </div>
+
+      {/* Notifications Dialog */}
+      <Dialog
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        title="Workspace Notifications"
+        description="Operational alerts derived from live organization activity."
+      >
+        {alerts.length === 0 ? (
+          <p className="py-4 text-[13px] text-[var(--color-muted-foreground)]">
+            All operational queues and stock levels are healthy.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {alerts.map((a) => (
+              <li key={a.id}>
+                <Link
+                  href={a.href}
+                  onClick={() => setNotifOpen(false)}
+                  className="flex items-center justify-between rounded-[8px] border border-[var(--color-border)] px-3 py-2.5 text-[13px] hover:bg-[var(--color-surface-secondary)]"
+                >
+                  <span>{a.title}</span>
+                  <ChevronRight className="h-4 w-4 text-[var(--color-muted-foreground)]" aria-hidden="true" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Dialog>
 
       {/* Command Palette Dialog */}
       <Dialog

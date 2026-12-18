@@ -448,3 +448,75 @@ export async function allocateNextInvoiceNumberInTx(
   });
   return invoiceNumber;
 }
+
+const TERMINAL_ORDER_STATUSES = new Set(['CANCELLED', 'DELIVERED', 'RETURNED', 'RETURN_REQUESTED']);
+
+/**
+ * Authoritative order fulfilment status recalculation based on current reserved/shipped quantities.
+ * Ensures ALLOCATED always reflects active stock reservations; reverts to CONFIRMED when all reservations expire or release.
+ */
+export async function recalculateOrderFulfilmentStatusInTx(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  orderId: string,
+): Promise<{ previousStatus: string; nextStatus: string; changed: boolean }> {
+  const order = await tx.order.findFirst({
+    where: { id: orderId, organizationId },
+    select: {
+      id: true,
+      status: true,
+      allocatedLocationId: true,
+      confirmedAt: true,
+      items: {
+        select: {
+          quantity: true,
+          reservedQty: true,
+          shippedQty: true,
+          cancelledQty: true,
+        },
+      },
+    },
+  });
+  if (!order) {
+    throw new DomainError(404, 'NOT_FOUND', 'Order not found');
+  }
+  if (TERMINAL_ORDER_STATUSES.has(order.status)) {
+    return { previousStatus: order.status, nextStatus: order.status, changed: false };
+  }
+
+  let totalActive = 0;
+  let totalShipped = 0;
+  let totalReserved = 0;
+  for (const it of order.items) {
+    totalActive += Math.max(0, it.quantity - it.cancelledQty);
+    totalShipped += it.shippedQty;
+    totalReserved += it.reservedQty;
+  }
+
+  let nextStatus: 'DRAFT' | 'CONFIRMED' | 'ALLOCATED' | 'PARTIALLY_SHIPPED' | 'SHIPPED';
+  if (totalActive > 0 && totalShipped >= totalActive) {
+    nextStatus = 'SHIPPED';
+  } else if (totalShipped > 0) {
+    nextStatus = 'PARTIALLY_SHIPPED';
+  } else if (totalReserved > 0) {
+    nextStatus = 'ALLOCATED';
+  } else if (order.status === 'DRAFT' && !order.confirmedAt) {
+    nextStatus = 'DRAFT';
+  } else {
+    nextStatus = 'CONFIRMED';
+  }
+
+  const shouldClearLocation = nextStatus === 'CONFIRMED' && totalShipped === 0 && totalReserved === 0 && order.allocatedLocationId !== null;
+  const changed = nextStatus !== order.status;
+  if (changed || shouldClearLocation) {
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: nextStatus,
+        ...(shouldClearLocation ? { allocatedLocationId: null } : {}),
+      },
+    });
+  }
+
+  return { previousStatus: order.status, nextStatus, changed };
+}

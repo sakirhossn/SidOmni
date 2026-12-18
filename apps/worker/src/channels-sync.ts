@@ -100,6 +100,9 @@ export async function scheduleChannelReconciliation(
         SELECT ca.id, ca.created_by_user_id
         FROM public.channel_accounts ca
         WHERE ca.organization_id = ${org.id}::uuid
+          AND ca.integration_mode = 'API'
+          AND ca.platform IN ('AMAZON', 'FLIPKART', 'SHOPIFY', 'WOOCOMMERCE')
+          AND ca.encrypted_credentials_json IS NOT NULL
           AND ca.status IN ('CONNECTED', 'PARTIALLY_SYNCED')
           AND (ca.orders_last_sync_at IS NULL OR ca.orders_last_sync_at < NOW() - INTERVAL '15 minutes')
           AND NOT EXISTS (

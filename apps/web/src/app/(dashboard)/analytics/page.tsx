@@ -22,6 +22,7 @@ interface AnalyticsResponse {
     returnRatePct: number;
     rtoRatePct: number;
     pendingSettlementsPaise: string;
+    estimatedUnsettledOrderReceivablesPaise?: string;
     inventoryValuationPaise: string;
     stockAgeingMethod?: string;
   };
@@ -119,8 +120,11 @@ export default function AnalyticsPage() {
               <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{formatInr(data.summary.inventoryValuationPaise)}</div>
             </Card>
             <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Pending Settlements</div>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Confirmed Pending Settlements</div>
               <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{formatInr(data.summary.pendingSettlementsPaise)}</div>
+              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
+                Est. unsettled receivables: {formatInr(data.summary.estimatedUnsettledOrderReceivablesPaise ?? '0')}
+              </div>
             </Card>
             <Card>
               <div className="text-[12px] text-[var(--color-muted-foreground)]">Return Rate</div>

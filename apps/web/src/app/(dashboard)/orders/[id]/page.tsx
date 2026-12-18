@@ -375,37 +375,49 @@ export default function OrderDetailPage() {
               </div>
               <div className="mt-3 space-y-2">
                 {shippableItems.map((it) => {
-                  const maxRem = it.quantity - it.shippedQty - it.cancelledQty;
+                  const maxRem = Math.min(it.quantity - it.shippedQty - it.cancelledQty, it.reservedQty);
                   return (
                     <div key={it.id} className="flex items-center justify-between gap-2 text-[13px]">
                       <label htmlFor={`ship-qty-${it.id}`} className="font-mono">
-                        {it.skuSnapshot} <span className="text-[12px] text-[var(--color-muted-foreground)]">(max {maxRem})</span>
+                        {it.skuSnapshot}{' '}
+                        <span className="text-[12px] text-[var(--color-muted-foreground)]">
+                          (reserved {it.reservedQty} / rem {it.quantity - it.shippedQty - it.cancelledQty})
+                        </span>
                       </label>
                       <input
                         id={`ship-qty-${it.id}`}
                         type="number"
                         min={0}
                         max={maxRem}
-                        value={shipQtys[it.id] ?? 0}
+                        disabled={maxRem === 0}
+                        value={Math.min(shipQtys[it.id] ?? 0, maxRem)}
                         onChange={(e) => {
                           setShipQtys((prev) => ({ ...prev, [it.id]: Number(e.target.value) }));
                           rotateKey('ship');
                         }}
-                        className="min-h-[36px] w-24 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-right tabular-nums"
+                        className="min-h-[36px] w-24 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-right tabular-nums disabled:opacity-50"
                       />
                     </div>
                   );
                 })}
               </div>
+              {shippableItems.every((it) => it.reservedQty <= 0) && (
+                <p role="status" className="mt-2 text-[12px] text-[var(--color-warning)]">
+                  No active stock reservation. Reserve stock in step 1 before dispatching.
+                </p>
+              )}
               <div className="mt-3">
                 <Button
-                  disabled={isBusy}
+                  disabled={isBusy || shippableItems.every((it) => it.reservedQty <= 0)}
                   onClick={() => {
-                    const items = Object.entries(shipQtys)
-                      .filter(([, q]) => q > 0)
-                      .map(([orderItemId, quantity]) => ({ orderItemId, quantity }));
+                    const items = shippableItems
+                      .map((it) => ({
+                        orderItemId: it.id,
+                        quantity: Math.min(shipQtys[it.id] ?? 0, it.reservedQty, it.quantity - it.shippedQty - it.cancelledQty),
+                      }))
+                      .filter((x) => x.quantity > 0);
                     if (items.length === 0) {
-                      setError('Enter a positive shipment quantity for at least one item.');
+                      setError('Enter a positive reserved shipment quantity for at least one item.');
                       return;
                     }
                     void act(

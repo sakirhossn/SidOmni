@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
-import { apiFetch, getApiUrl } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 
 interface ImportJobRow {
   id: string;
@@ -121,8 +121,6 @@ export default function ImportsExportsPage() {
     }
   };
 
-  const apiUrl = getApiUrl();
-
   return (
     <div className="space-y-6">
       <div>
@@ -176,14 +174,14 @@ export default function ImportsExportsPage() {
 
           <div className="mt-4 flex flex-wrap gap-2">
             <a
-              href={`${apiUrl}/api/v1/imports/templates/${jobType}?format=csv`}
+              href={`/api/v1/imports/templates/${jobType}?format=csv`}
               className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] font-medium hover:bg-[var(--color-surface-secondary)]"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               <span>CSV Template</span>
             </a>
             <a
-              href={`${apiUrl}/api/v1/imports/templates/${jobType}?format=xlsx`}
+              href={`/api/v1/imports/templates/${jobType}?format=xlsx`}
               className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] font-medium hover:bg-[var(--color-surface-secondary)]"
             >
               <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
@@ -206,14 +204,14 @@ export default function ImportsExportsPage() {
             {(['PRODUCTS', 'INVENTORY', 'LOCATIONS'] as const).map((t) => (
               <React.Fragment key={t}>
                 <a
-                  href={`${apiUrl}/api/v1/imports/export?type=${t}&format=csv`}
+                  href={`/api/v1/imports/export?type=${t}&format=csv`}
                   className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] font-medium hover:bg-[var(--color-surface-secondary)]"
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
                   <span>{t} CSV</span>
                 </a>
                 <a
-                  href={`${apiUrl}/api/v1/imports/export?type=${t}&format=xlsx`}
+                  href={`/api/v1/imports/export?type=${t}&format=xlsx`}
                   className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] font-medium hover:bg-[var(--color-surface-secondary)]"
                 >
                   <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
@@ -237,7 +235,7 @@ export default function ImportsExportsPage() {
             <div className="flex gap-2">
               {preview.errorRows > 0 && (
                 <a
-                  href={`${apiUrl}/api/v1/imports/jobs/${preview.jobId}/errors.csv`}
+                  href={`/api/v1/imports/jobs/${preview.jobId}/errors.csv`}
                   className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] font-medium"
                 >
                   Download Error Report
@@ -318,7 +316,7 @@ export default function ImportsExportsPage() {
                   <TableCell>
                     {failedCount > 0 ? (
                       <a
-                        href={`${apiUrl}/api/v1/imports/jobs/${j.id}/errors.csv`}
+                        href={`/api/v1/imports/jobs/${j.id}/errors.csv`}
                         className="text-[12px] font-medium text-[var(--color-primary)] hover:underline"
                       >
                         Download CSV

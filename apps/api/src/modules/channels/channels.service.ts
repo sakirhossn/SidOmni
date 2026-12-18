@@ -1120,6 +1120,12 @@ export class ChannelsService {
         message: `Channel account is ${acct.status}; use structured CSV/Excel file imports instead of live API sync`,
       });
     }
+    if (!acct.encryptedCredentialsJson) {
+      throw new ConflictException({
+        errorCode: API_ERROR_CODES.CONFLICT,
+        message: 'Channel account is missing API credentials; configure credentials before syncing',
+      });
+    }
     if (!['CONNECTED', 'PARTIALLY_SYNCED'].includes(acct.status)) {
       throw new ConflictException({
         errorCode: API_ERROR_CODES.CONFLICT,

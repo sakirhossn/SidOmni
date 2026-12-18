@@ -1,5 +1,11 @@
 export function getApiUrl(): string {
-  return process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+  if (typeof window !== 'undefined') {
+    return '';
+  }
+  return (process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001').replace(
+    /\/+$/,
+    '',
+  );
 }
 
 export async function apiFetch<T>(

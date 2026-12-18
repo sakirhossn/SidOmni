@@ -203,7 +203,7 @@ export default function OnboardingPage() {
           )}
 
           {!accessToken ? (
-            <form onSubmit={(e) => void handleSupabaseSignIn(e)} className="space-y-4">
+            <form method="post" action="/api/auth/login" onSubmit={(e) => void handleSupabaseSignIn(e)} className="space-y-4">
               <InputField
                 label="Owner Email"
                 type="email"
@@ -240,7 +240,7 @@ export default function OnboardingPage() {
                   {submitting ? 'Enrolling...' : 'Enroll TOTP Authenticator'}
                 </Button>
               ) : (
-                <form onSubmit={(e) => void handleVerifyTotp(e)} className="space-y-3">
+                <form method="post" action="/api/auth/login" onSubmit={(e) => void handleVerifyTotp(e)} className="space-y-3">
                   {totpSecret && (
                     <div className="rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-3 text-[12px]">
                       <p className="font-medium text-[var(--color-foreground)]">
@@ -268,7 +268,7 @@ export default function OnboardingPage() {
               )}
             </div>
           ) : (
-            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+            <form method="post" action="/api/auth/login" onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
               <InputField
                 label="Organization Name"
                 required

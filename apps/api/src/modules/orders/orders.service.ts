@@ -378,7 +378,6 @@ export class OrdersService {
       }
 
       const where: Prisma.OrderWhereInput = { AND: filterAnd };
-      const summaryWhere: Prisma.OrderWhereInput = { AND: baseAnd };
 
       const [total, data, statusCounts] = await Promise.all([
         tx.order.count({ where }),
@@ -394,7 +393,7 @@ export class OrdersService {
         }),
         tx.order.groupBy({
           by: ['status'],
-          where: summaryWhere,
+          where,
           _count: { _all: true },
         }),
       ]);
@@ -1005,6 +1004,16 @@ export class OrdersService {
             } else {
               validReservations.push(resRow);
             }
+          }
+
+          if (reqItem.quantity > currentItemReserved) {
+            throw new ConflictException({
+              errorCode: API_ERROR_CODES.CONFLICT,
+              message:
+                currentItemReserved === 0
+                  ? `Cannot dispatch ${ordItem.skuSnapshot}: no active stock reservation (reservation may have expired). Reallocate stock before dispatching.`
+                  : `Cannot dispatch ${String(reqItem.quantity)} of ${ordItem.skuSnapshot}; only ${String(currentItemReserved)} unit(s) currently reserved. Reallocate stock before dispatching.`,
+            });
           }
 
           const releaseQty = Math.min(currentItemReserved, reqItem.quantity);

@@ -47,6 +47,15 @@ export class WmsService {
     });
   }
 
+  private buildPickingQueueWhere(organizationId: string, allowedIds: string[] | null) {
+    return {
+      organizationId,
+      ...(allowedIds !== null ? { allocatedLocationId: { in: allowedIds } } : {}),
+      status: { in: ['ALLOCATED', 'PARTIALLY_SHIPPED'] as ('ALLOCATED' | 'PARTIALLY_SHIPPED')[] },
+      items: { some: { reservedQty: { gt: 0 } } },
+    };
+  }
+
   async getDashboard(auth: AuthContext, locationId?: string): Promise<unknown> {
     if (!hasPermission(auth.role, 'warehouse:operate') && !hasPermission(auth.role, 'inventory:read')) {
       throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires warehouse:operate or inventory:read' });
@@ -68,11 +77,7 @@ export class WmsService {
             where: { organizationId: auth.organizationId, ...locWhere, status: { in: ['OPEN', 'IN_PROGRESS', 'PICKED'] } },
           }),
           tx.order.count({
-            where: {
-              organizationId: auth.organizationId,
-              ...(allowedIds !== null ? { allocatedLocationId: { in: allowedIds } } : {}),
-              status: { in: ['ALLOCATED', 'PARTIALLY_SHIPPED'] },
-            },
+            where: this.buildPickingQueueWhere(auth.organizationId, allowedIds),
           }),
           tx.goodsReceiptNote.count({
             where: { organizationId: auth.organizationId, ...locWhere, status: 'QC_PENDING' },
@@ -198,11 +203,7 @@ export class WmsService {
       const allowedIds = await this.getAuthorizedLocationFilter(auth, locationId);
       const data = await this.prisma.runInTenant(auth.organizationId, async (tx) => {
         const orders = await tx.order.findMany({
-          where: {
-            organizationId: auth.organizationId,
-            status: { in: ['ALLOCATED', 'PARTIALLY_SHIPPED'] },
-            ...(allowedIds !== null ? { allocatedLocationId: { in: allowedIds } } : {}),
-          },
+          where: this.buildPickingQueueWhere(auth.organizationId, allowedIds),
           orderBy: { createdAt: 'asc' },
           take: 50,
           include: {

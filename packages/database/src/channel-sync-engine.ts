@@ -973,13 +973,25 @@ export async function executeChannelSyncJob(
     }
     const msg = err instanceof Error ? err.message : 'Channel sync failed';
     const isAuthErr = msg.includes('401') || msg.includes('403') || msg.includes('AUTH_') || msg.includes('revoked');
-    const isExhausted = claimed.attempts >= claimed.max_attempts || isAuthErr;
+    const isDeterministicConfigErr =
+      msg.includes('missing credentials') ||
+      msg.includes('unsupported platform') ||
+      msg.includes('live API synchronization is not enabled') ||
+      msg.includes('synchronization aborted') ||
+      msg.includes('lacks synchronization permission') ||
+      msg.includes('lacks authorized warehouse');
+    const isExhausted = claimed.attempts >= claimed.max_attempts || isAuthErr || isDeterministicConfigErr;
     const retrySeconds =
       err instanceof RateLimitedError
         ? err.retryAfterSeconds
         : Math.min(300, 15 * 2 ** Math.max(0, claimed.attempts - 1));
     const nextRetryAt = isExhausted ? null : new Date(Date.now() + retrySeconds * 1000);
     const nextStatus = isExhausted ? 'DEAD_LETTER' : 'QUEUED';
+    const nextAccountStatus = isAuthErr
+      ? 'AUTH_EXPIRED'
+      : msg.includes('missing credentials')
+        ? 'API_ACCESS_PENDING'
+        : 'SYNC_FAILED';
 
     await runInTenantTransaction(prisma, organizationId, async (tx) => {
       await tx.channelSyncJob.updateMany({
@@ -1000,7 +1012,7 @@ export async function executeChannelSyncJob(
           status: { notIn: ['REVOKED', 'DISCONNECTED', 'PAUSED', 'API_ACCESS_PENDING', 'FILE_BASED'] },
         },
         data: {
-          status: isAuthErr ? 'AUTH_EXPIRED' : 'SYNC_FAILED',
+          status: nextAccountStatus,
           lastError: msg,
         },
       });

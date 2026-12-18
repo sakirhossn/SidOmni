@@ -10,6 +10,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch } from '@/lib/api-client';
+import { formatStatusLabel } from '@/lib/presentation';
 import { formatInrFromPaise } from '@sidomni/shared';
 
 interface OrderSummaryRow {
@@ -291,10 +292,10 @@ export default function OrdersDashboardPage() {
                     <p className="font-mono text-[12px] font-semibold">{o.orderNumber}</p>
                     <p className="text-[var(--color-muted-foreground)]">{o.customer?.fullName ?? 'Walk-in / Direct'}</p>
                   </div>
-                  <StatusIndicator tone={statusTone(o.status)} label={o.status} />
+                  <StatusIndicator tone={statusTone(o.status)} label={formatStatusLabel(o.status)} />
                 </div>
                 <div className="mt-2 flex items-center justify-between border-t border-[var(--color-border)] pt-2 text-[12px]">
-                  <span>{o.channelCode} · {o._count.items} item(s)</span>
+                  <span>{formatStatusLabel(o.channelCode)} · {o._count.items} item(s)</span>
                   <span className="font-semibold tabular-nums">{formatInrFromPaise(Number(o.totalPaise))}</span>
                 </div>
               </Link>
@@ -331,12 +332,12 @@ export default function OrdersDashboardPage() {
                         {o.orderNumber}
                       </Link>
                     </TableCell>
-                    <TableCell>{o.sourceType} / {o.channelCode}</TableCell>
+                    <TableCell>{formatStatusLabel(o.sourceType)} / {formatStatusLabel(o.channelCode)}</TableCell>
                     <TableCell>{o.customer?.fullName ?? 'Walk-in / Direct'}</TableCell>
                     <TableCell numeric>{o._count.items}</TableCell>
                     <TableCell numeric>{formatInrFromPaise(Number(o.totalPaise))}</TableCell>
                     <TableCell>
-                      <StatusIndicator tone={statusTone(o.status)} label={o.status} />
+                      <StatusIndicator tone={statusTone(o.status)} label={formatStatusLabel(o.status)} />
                     </TableCell>
                     <TableCell>
                       <Link href={`/orders/${o.id}`} className="text-[12px] font-medium text-[var(--color-primary)] hover:underline">

@@ -29,7 +29,10 @@ interface DashboardData {
   recentMovements: Array<{
     id: string;
     movementType: string;
-    quantity: number;
+    quantityDelta: number;
+    reservedDelta?: number;
+    damagedDelta?: number;
+    inTransitDelta?: number;
     reason: string;
     createdAt: string;
     variant: { masterSku: string; variantName: string; product: { name: string } };
@@ -850,15 +853,34 @@ export default function WmsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {dashboard.recentMovements.map((m) => (
-                      <tr key={m.id}>
-                        <TableCell mono>{m.movementType}</TableCell>
-                        <TableCell mono>{m.variant.masterSku}</TableCell>
-                        <TableCell>{m.location.code}</TableCell>
-                        <TableCell numeric>{m.quantity}</TableCell>
-                        <TableCell>{m.reason}</TableCell>
-                      </tr>
-                    ))}
+                    {dashboard.recentMovements.map((m) => {
+                      const delta =
+                        m.movementType === 'RESERVE' || m.movementType === 'RELEASE'
+                          ? (m.reservedDelta ?? 0)
+                          : m.movementType === 'DAMAGE_MARK' || m.movementType === 'DAMAGE_RECOVER'
+                            ? (m.damagedDelta ?? m.quantityDelta)
+                            : m.quantityDelta;
+                      const prefix = delta > 0 ? '+' : '';
+                      const scopeTag =
+                        m.movementType === 'RESERVE' || m.movementType === 'RELEASE'
+                          ? ' (res)'
+                          : m.movementType === 'DAMAGE_MARK' || m.movementType === 'DAMAGE_RECOVER'
+                            ? ' (dmg)'
+                            : '';
+                      return (
+                        <tr key={m.id}>
+                          <TableCell mono>{m.movementType}</TableCell>
+                          <TableCell mono>{m.variant.masterSku}</TableCell>
+                          <TableCell>{m.location.code}</TableCell>
+                          <TableCell numeric>
+                            {prefix}
+                            {delta}
+                            {scopeTag}
+                          </TableCell>
+                          <TableCell>{m.reason}</TableCell>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </DataTableWrapper>
               </div>

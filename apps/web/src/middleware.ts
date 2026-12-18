@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { buildCspHeader } from './lib/csp';
 
 const PROTECTED_PREFIXES = [
   '/overview',
@@ -19,7 +20,24 @@ const PROTECTED_PREFIXES = [
 
 export function middleware(request: NextRequest): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
+
+  // Defense-in-depth: strip any sensitive credential params if ever sent to /login via GET
+  if (pathname === '/login' && request.method === 'GET') {
+    const sensitiveParams = ['email', 'password', 'totpCode', 'accessToken', 'refreshToken'];
+    if (sensitiveParams.some((param) => searchParams.has(param))) {
+      const cleanUrl = new URL('/login', request.url);
+      const reason = searchParams.get('reason');
+      if (reason) {
+        cleanUrl.searchParams.set('reason', reason);
+      }
+      const next = searchParams.get('next');
+      if (next) {
+        cleanUrl.searchParams.set('next', next);
+      }
+      return NextResponse.redirect(cleanUrl, { status: 303 });
+    }
+  }
 
   const isProtected = PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
   const hasSessionCookie = Boolean(request.cookies.get('sidomni_access_token')?.value);
@@ -33,21 +51,11 @@ export function middleware(request: NextRequest): NextResponse {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
-  const connectSources = ["'self'", apiUrl, supabaseUrl].filter(Boolean).join(' ');
-
-  const csp = [
-    "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}'`,
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
-    "font-src 'self' data:",
-    `connect-src ${connectSources}`,
-    "frame-ancestors 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-  ].join('; ');
+  const csp = buildCspHeader({
+    nonce,
+    isDev: process.env.NODE_ENV === 'development',
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
+  });
 
   const response = NextResponse.next({
     request: { headers: requestHeaders },

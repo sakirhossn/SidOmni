@@ -135,7 +135,7 @@ export default function ResetPasswordPage() {
               </Link>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            <form method="post" action="/api/auth/login" onSubmit={handleSubmit} className="mt-4 space-y-4">
               <InputField
                 label="New Password"
                 type="password"

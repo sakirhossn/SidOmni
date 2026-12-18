@@ -4,6 +4,7 @@ import {
   executeImportRowInTx,
   executeStockMutationInTx,
   loadLocalDevEnv,
+  recalculateOrderFulfilmentStatusInTx,
   runInTenantTransaction,
 } from '@sidomni/database';
 import {
@@ -522,13 +523,26 @@ export async function releaseExpiredOrderReservations(
           data: { status: 'EXPIRED', reservedQty: 0 },
         });
 
+        const statusUpdate = await recalculateOrderFulfilmentStatusInTx(tx, org.id, ord.id);
+
         await tx.orderEvent.create({
           data: {
             organizationId: org.id,
             orderId: ord.id,
             eventType: 'RESERVATION_EXPIRED',
-            summary: `Expired reservation (${String(res.reserved_qty)} unit(s)) automatically released`,
-            metadata: { reservationId: res.id, variantId: res.variant_id, locationId: res.location_id },
+            fromStatus: statusUpdate.changed ? statusUpdate.previousStatus : undefined,
+            toStatus: statusUpdate.changed ? statusUpdate.nextStatus : undefined,
+            summary: statusUpdate.changed
+              ? `Expired reservation (${String(res.reserved_qty)} unit(s)) automatically released; order status reverted from ${statusUpdate.previousStatus} to ${statusUpdate.nextStatus}`
+              : `Expired reservation (${String(res.reserved_qty)} unit(s)) automatically released`,
+            metadata: {
+              reservationId: res.id,
+              variantId: res.variant_id,
+              locationId: res.location_id,
+              statusChanged: statusUpdate.changed,
+              previousStatus: statusUpdate.previousStatus,
+              nextStatus: statusUpdate.nextStatus,
+            },
             correlationId: workerId,
           },
         });
