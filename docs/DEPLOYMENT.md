@@ -132,16 +132,17 @@ cd /opt/sidomni
 3. Verify **Automated Backups & PITR** are enabled in the Database **Settings** tab.
 4. Connect as the DigitalOcean `doadmin` superuser from your Droplet and run `infrastructure/postgres/init-roles.sql` to create `sidomni_migrator`, `sidomni_app` (`NOBYPASSRLS`), and `sidomni_maintenance`:
 ```bash
-# Run on Droplet: replace HOST, PORT, and DOADMIN_PASSWORD from DigitalOcean Dashboard
-psql "postgresql://doadmin:DOADMIN_PASSWORD@HOST:25060/defaultdb?sslmode=require" -c "CREATE DATABASE sidomni_prod;"
-psql "postgresql://doadmin:DOADMIN_PASSWORD@HOST:25060/sidomni_prod?sslmode=require" -f /opt/sidomni/infrastructure/postgres/init-roles.sql
+# Run on Droplet: replace HOST, PORT, and <DOADMIN_PASSWORD> from DigitalOcean Dashboard
+psql "postgresql://doadmin:<DOADMIN_PASSWORD>@HOST:25060/defaultdb?sslmode=require" -c "CREATE DATABASE sidomni_prod;"
+psql "postgresql://doadmin:<DOADMIN_PASSWORD>@HOST:25060/sidomni_prod?sslmode=require" -f /opt/sidomni/infrastructure/postgres/init-roles.sql
 ```
+
 5. Immediately replace the default passwords in `init-roles.sql` with strong random passwords:
 ```bash
-psql "postgresql://doadmin:DOADMIN_PASSWORD@HOST:25060/sidomni_prod?sslmode=require" -c "
-  ALTER ROLE sidomni_app WITH PASSWORD 'STRONG_APP_PASSWORD_HERE';
-  ALTER ROLE sidomni_migrator WITH PASSWORD 'STRONG_MIGRATOR_PASSWORD_HERE';
-  ALTER ROLE sidomni_maintenance WITH PASSWORD 'STRONG_MAINT_PASSWORD_HERE';
+psql "postgresql://doadmin:<DOADMIN_PASSWORD>@HOST:25060/sidomni_prod?sslmode=require" -c "
+  ALTER ROLE sidomni_app WITH PASSWORD '<APP_PASSWORD>';
+  ALTER ROLE sidomni_migrator WITH PASSWORD '<MIGRATOR_PASSWORD>';
+  ALTER ROLE sidomni_maintenance WITH PASSWORD '<MAINT_PASSWORD>';
 "
 ```
 
@@ -179,8 +180,8 @@ umask 077
 ```
 
 1. **`.env.migrate.production`** (migration-only):
-   - `DATABASE_URL=postgresql://sidomni_app:STRONG_APP_PASSWORD@HOST:25060/sidomni_prod?sslmode=require`
-   - `DIRECT_DATABASE_URL=postgresql://sidomni_migrator:STRONG_MIGRATOR_PASSWORD@HOST:25060/sidomni_prod?sslmode=require`
+   - `DATABASE_URL=postgresql://sidomni_app:<APP_PASSWORD>@HOST:25060/sidomni_prod?sslmode=require`
+   - `DIRECT_DATABASE_URL=postgresql://sidomni_migrator:<MIGRATOR_PASSWORD>@HOST:25060/sidomni_prod?sslmode=require`
 
 2. **`.env.api.production`** (`api` service):
    - `NODE_ENV=production`
@@ -190,7 +191,7 @@ umask 077
    - `COOKIE_SECURE=true`
    - `CORS_ALLOWED_ORIGINS=https://app.yourdomain.in`
    - `PRIVATE_STORAGE_DIR=/var/lib/sidomni/storage`
-   - `DATABASE_URL=postgresql://sidomni_app:STRONG_APP_PASSWORD@HOST:25060/sidomni_prod?sslmode=require`
+   - `DATABASE_URL=postgresql://sidomni_app:<APP_PASSWORD>@HOST:25060/sidomni_prod?sslmode=require`
    - `SUPABASE_URL=https://xxxx.supabase.co`
    - `SUPABASE_ANON_KEY=...`
    - `SUPABASE_JWKS_URL=https://xxxx.supabase.co/auth/v1/.well-known/jwks.json`
@@ -204,7 +205,7 @@ umask 077
 3. **`.env.worker.production`** (`worker` service):
    - `NODE_ENV=production`, `APP_ENV=production`, `PORT_API=3001`, `TRUST_PROXY_HOPS=1`, `COOKIE_SECURE=true`
    - `CORS_ALLOWED_ORIGINS=https://app.yourdomain.in`, `PRIVATE_STORAGE_DIR=/var/lib/sidomni/storage`
-   - `DATABASE_URL=postgresql://sidomni_app:STRONG_APP_PASSWORD@HOST:25060/sidomni_prod?sslmode=require`
+   - `DATABASE_URL=postgresql://sidomni_app:<APP_PASSWORD>@HOST:25060/sidomni_prod?sslmode=require`
    - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_USE_LEGACY_HS256=false`
    - `CSRF_SECRET`, `HEALTH_CHECK_TOKEN`, `ACTIVE_CREDENTIALS_KEY_VERSION=v1`, `CREDENTIALS_ENCRYPTION_KEY_V1`
 

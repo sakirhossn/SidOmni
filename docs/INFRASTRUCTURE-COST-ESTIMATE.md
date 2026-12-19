@@ -1,55 +1,30 @@
-# SidOmni — Cloud Infrastructure Comparison & Cost Estimate
+# SidOmni — Final Itemized Infrastructure Cost Estimate (Phase 11.1)
 
-**Pricing Verification Date:** 2026-12-19 *(Verified against official provider documentation)*  
-**FX Reference:** 1 USD ≈ ₹85 (plus applicable 18% GST for Indian billing)  
-**Approval Gate:** Do **not** purchase or provision paid infrastructure without explicit owner approval.
-
----
-
-## 1. Provider Comparison
-
-| Component | Recommended Option | Alternative Option | Notes & Trade-offs |
-|---|---|---|---|
-| **Compute (`web`, `api`, `worker`)** | **DigitalOcean Droplets (`BLR1` Bangalore)** | **Railway** / **Render** | DO provides India (`BLR1`) low latency and predictable flat pricing (`$12–$48/mo`). Railway (`$5–$20/mo` + usage) & Render (`$25/mo` + instance tiers) are easier PaaS but lack India regions (`ap-southeast1` Singapore). |
-| **Managed PostgreSQL** | **DigitalOcean Managed PG 16 (`BLR1`)** | **Supabase Pro + PITR** | DO Managed PG starts at `$15/mo` with automated backups/PITR in India. Supabase Pro (`$25/mo`) + PITR add-on (`~$100/mo` for 7-day retention, requires Small+ compute) is higher cost for DB+PITR, though Supabase Auth Free/Pro is ideal for Identity/MFA. |
-| **Auth (Identity + TOTP MFA)** | **Supabase Auth (Free / Pro)** | — | Free up to 50k MAU (`$0`); Pro (`$25/mo`) adds SLA & email/support guarantees. |
-| **Off-Host Backups / Storage** | **Cloudflare R2** | **DO Spaces (`BLR1`)** | Cloudflare R2 (`$0.0185/GB-mo`, `$0` egress) vs DO Spaces (`$5/mo` for 250 GB). |
-| **DNS / CDN / HTTPS** | **Cloudflare (Free / Pro)** | Caddy Auto-TLS | Cloudflare Free (`$0`) provides DNS, DDoS protection, and proxy; Caddy handles origin TLS. |
-| **Transactional Email** | **Resend** | **AWS SES** | Resend Free (`$0` up to 3,000 emails/mo, 100/day) or Pro (`$20–$35/mo`). |
-| **Monitoring & Error Tracking** | **Sentry** | Grafana Cloud | Sentry Developer (`$0`, 5k errors/mo) or Team (`$26–$29/mo`, 50k errors/mo). |
+**Pricing Verification Date:** 2026-12-19 *(Verified against official DigitalOcean, Supabase, Cloudflare, Resend, and Sentry pricing)*  
+**FX Reference:** `1 USD ≈ ₹85` (Indian billing subject to `18% GST`)  
+**Approval Gate:** Do **not** purchase any service without explicit owner approval.
 
 ---
 
-## 2. Four-Tier Cost Estimates
+## 1. Itemized Quotation: Recommended Tier 1 (Staging) + Tier 2 (MVP Production)
 
-### Tier 1: Initial Staging Setup
-- **Compute:** DigitalOcean Droplet `BLR1` (2 vCPU / 2 GB RAM / 50 GB SSD) — `$12/mo` (₹1,020)
-- **Database:** DigitalOcean Managed PG 16 Basic (1 vCPU / 1 GB RAM / 10 GB) — `$15/mo` (₹1,275)
-- **Storage & Backups:** 20 GB Block Volume (`$2/mo`) + Cloudflare R2 (`~$1/mo`) — `$3/mo` (₹255)
-- **Auth / Email / Monitoring / DNS:** Supabase Auth Free (`$0`), Resend Free (`$0`), Sentry Developer (`$0`), Cloudflare Free (`$0`)
-- **One-Time Charges:** Domain registration (`~₹1,000/yr`)
-- **Monthly Total:** **~$30/mo (~₹2,550 + 18% GST ≈ ₹3,009/mo)**
-- **Limits & Trade-offs:** Single-node compute; 10 GB DB; suitable for UAT, QA, and DR drills only.
+| Line Item | Provider & Exact Plan | Staging (Monthly) | MVP Production (Monthly) | Initial / One-Time | Notes & Limits |
+|---|---|---:|---:|---:|---|
+| **Compute (`web`, `api`, `worker`, `caddy`)** | **DigitalOcean Droplet (`BLR1` Bangalore)**<br>Staging: Basic `2 vCPU / 2 GB RAM / 50 GB SSD`<br>Prod: Basic `2 vCPU / 4 GB RAM / 80 GB NVMe` | `$12.00` (₹1,020) | `$24.00` (₹2,040) | `$0` | 2–4 TB pooled outbound transfer; internal VPC to Managed PG is free. *(Build images in CI or locally if using 2 GB Staging Droplet.)* |
+| **Managed PostgreSQL + PITR** | **DigitalOcean Managed PG 16 (`BLR1`)**<br>Basic Single-Node `1 vCPU / 1 GB RAM / 10 GB SSD` | `$15.00` (₹1,275) | `$15.00` (₹1,275) | `$0` | **Includes automated daily backups + 7-day PITR at `$0` extra.** Recovery forks a new cluster billed hourly while active. |
+| **Persistent Private Storage (`PRIVATE_STORAGE_DIR`)** | **DigitalOcean Block Storage (`BLR1`)**<br>Staging: `20 GB` · Prod: `50 GB` (`$0.10/GB-mo`) | `$2.00` (₹170) | `$5.00` (₹425) | `$0` | Encrypted block volume mounted at `/var/lib/sidomni/storage`; supports instant snapshots. |
+| **Off-Host Encrypted Backups** | **Cloudflare R2** (`$0.0185/GB-mo`, `$0` egress) | `~$0.50` (₹43) | `~$1.50` (₹128) | `$0` | Encrypted `pg_dump` + storage archive snapshots; zero egress fees. |
+| **Authentication & TOTP MFA** | **Supabase Auth**<br>Staging: Free (`<=50k MAU`)<br>Prod: Free (`$0`) or Pro (`$25/mo` SLA) | `$0.00` (₹0) | `$0.00–$25.00` (₹0–₹2,125) | `$0` | Separate Supabase projects for Staging & Prod (`ES256` JWKS + TOTP). |
+| **DNS, TLS & WAF** | **Cloudflare Free** + **Caddy Auto-TLS** | `$0.00` (₹0) | `$0.00` (₹0) | `$0` | Origin TLS + HSTS + DDoS proxy. |
+| **Transactional Email** | **Resend** (`Free`: 3,000/mo, 100/day; `Pro`: `$20/mo`) | `$0.00` (₹0) | `$0.00–$20.00` (₹0–₹1,700) | `$0` | Used for password reset / invites when volume grows. |
+| **Monitoring & Error Tracking** | **Sentry** (`Developer`: `$0`, 5k errors/mo; `Team`: `$26/mo` annual) | `$0.00` (₹0) | `$0.00–$26.00` (₹0–₹2,210) | `$0` | Developer Free for staging; Team optional for Prod SLA. |
+| **Domain Name** | `.in` / `.com` Registrar | — | `~$1.00` (₹85/mo equiv.) | `~₹1,000/yr` | Annual registration paid upfront. |
+| **Subtotal (Before Tax)** | | **`$29.50` (~₹2,508)** | **`$46.50–$116.50` (~₹3,953–₹9,903)** | **`~₹1,000`** | |
+| **Estimated 18% GST** | | `~₹451` | `~₹712–₹1,783` | `~₹180` | Applicable on cloud/domain billing in India. |
+| **Total Estimated Monthly** | | **`~₹2,959 / mo`** | **`~₹4,665–₹11,686 / mo`** | **`~₹1,180` one-time** | **Combined Staging + MVP Prod: `~₹7,624–₹14,645 / mo`** *(or `~₹7,624/mo` starting with Free Auth/Email/Sentry)* |
 
-### Tier 2: Minimum Viable Production Setup (Recommended Launch)
-- **Compute:** DigitalOcean Droplet `BLR1` (2 vCPU / 4 GB RAM / 80 GB NVMe) — `$24/mo` (₹2,040)
-- **Database:** DigitalOcean Managed PG 16 (1 vCPU / 1 GB RAM / 10 GB, daily backups + PITR) — `$15/mo` (₹1,275)
-- **Storage & Backups:** 50 GB Block Volume (`$5/mo`) + Cloudflare R2 encrypted off-host backups (`~$2/mo`) — `$7/mo` (₹595)
-- **Auth / Email / Monitoring / DNS:** Supabase Auth Pro (`$25/mo` SLA) or Free (`$0`), Resend Free/Pro (`$0–$20/mo`), Sentry Team (`$26/mo`), Cloudflare Free (`$0`)
-- **Monthly Total:** **~$72–$97/mo (~₹6,120–₹8,245 + 18% GST ≈ ₹7,220–₹9,730/mo)**
-- **Limits & Trade-offs:** Single app host (brief restart during deploys); RPO `<= 15 min` via Managed PG PITR; handles ~1,000–3,000 orders/day.
+---
 
-### Tier 3: Growing-Business Infrastructure
-- **Compute:** 2× DigitalOcean Droplets `BLR1` (4 vCPU / 8 GB RAM each: Web+API node + dedicated Worker/Staging node) — `$96/mo` (₹8,160)
-- **Database:** DigitalOcean Managed PG 16 (2 vCPU / 4 GB RAM / 50 GB, standby/PITR) — `$60/mo` (₹5,100)
-- **Storage & Backups:** 100 GB Block Volume (`$10/mo`) + Cloudflare R2 (`$5/mo`) — `$15/mo` (₹1,275)
-- **Auth / Email / Monitoring / Load Balancer:** Supabase Pro (`$25/mo`), Resend Pro (`$20/mo`), Sentry Team (`$26/mo`), DO Load Balancer (`$12/mo`) — `$83/mo` (₹7,055)
-- **Monthly Total:** **~$254/mo (~₹21,590 + 18% GST ≈ ₹25,475/mo)**
-- **Limits & Trade-offs:** Zero-downtime rolling deploys, dedicated worker isolation, handles ~10,000+ orders/day.
-
-### Tier 4: Enterprise-Scale Infrastructure
-- **Compute:** Managed Kubernetes / Multi-AZ ECS or 3+ HA nodes (Web, API, Worker pools auto-scaled) — `$250–$500/mo`
-- **Database:** HA Managed PostgreSQL Primary + Read Replica + PITR (4+ vCPU / 16 GB RAM) — `$240–$400/mo`
-- **Storage, Auth, Email, Observability:** S3/R2 multi-region (`$20/mo`), Supabase Pro/Enterprise (`$25–$599/mo`), Resend Scale (`$90/mo`), Sentry Business (`$80/mo`)
-- **Monthly Total:** **~$705–$1,689+/mo (~₹60,000–₹1,43,500+/mo + GST)**
-- **Limits & Trade-offs:** High availability, read-replica analytics isolation, higher DevOps complexity.
+## 2. Lowest-Cost Compliant Configuration Summary
+- **Staging Only (Pre-Cutover):** **`~$29.50/mo` (`~₹2,959/mo` incl. 18% GST)** using DigitalOcean `BLR1` (2 GB Droplet + 1 GB Managed PG w/ 7-day PITR + 20 GB Volume) + Cloudflare R2 + Free Supabase/Resend/Sentry.
+- **MVP Production Launch:** **`~$46.50/mo` (`~₹4,665/mo` incl. 18% GST)** with Free Supabase/Resend/Sentry, scaling to **`~$97–$116.50/mo`** as Pro Auth/Email/Team Sentry SLAs are enabled.
