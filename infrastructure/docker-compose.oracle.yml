@@ -1,0 +1,161 @@
+# SidOmni — Oracle Cloud Always Free (ARM64 / x86_64) Self-Hosted Deployment Stack
+# Includes isolated PostgreSQL 16 (NO public port), Caddy HTTPS, Web, API, and Worker.
+# Fits comfortably within OCI Always Free Ampere A1 Flex (2 OCPU / 12 GB RAM).
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: sidomni-caddy
+    restart: unless-stopped
+    stop_grace_period: 15s
+    mem_limit: 256m
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SIDOMNI_DOMAIN: ${SIDOMNI_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - sidomni_caddy_data:/data
+      - sidomni_caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    networks:
+      - sidomni_internal
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: sidomni-postgres
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 1536m
+    # SECURITY: No host ports published — accessible ONLY on sidomni_internal Docker network.
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sidomni}
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?POSTGRES_SUPERUSER_PASSWORD is required}
+    volumes:
+      - sidomni_postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d ${POSTGRES_DB:-sidomni}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sidomni_internal
+
+  api:
+    image: ${SIDOMNI_IMAGE:-sidomni-app:latest}
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+    container_name: sidomni-api
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 2048m
+    command: ["node", "apps/api/dist/main.js"]
+    env_file:
+      - ${SIDOMNI_API_ENV_FILE:-../.env.api.oracle}
+    environment:
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      PRIVATE_STORAGE_DIR: /var/lib/sidomni/storage
+    volumes:
+      - sidomni_storage:/var/lib/sidomni/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/v1/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sidomni_internal
+
+  worker:
+    image: ${SIDOMNI_IMAGE:-sidomni-app:latest}
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+    container_name: sidomni-worker
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 1024m
+    command: ["node", "apps/worker/dist/main.js"]
+    env_file:
+      - ${SIDOMNI_WORKER_ENV_FILE:-../.env.worker.oracle}
+    environment:
+      PRIVATE_STORAGE_DIR: /var/lib/sidomni/storage
+    volumes:
+      - sidomni_storage:/var/lib/sidomni/storage
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'apps/worker/dist/main.js' >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    networks:
+      - sidomni_internal
+
+  web:
+    image: ${SIDOMNI_IMAGE:-sidomni-app:latest}
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+    container_name: sidomni-web
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 1536m
+    command: ["pnpm", "--filter", "@sidomni/web", "start"]
+    env_file:
+      - ${SIDOMNI_WEB_ENV_FILE:-../.env.web.oracle}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - sidomni_internal
+
+  migrate:
+    profiles: ["migrate"]
+    image: ${SIDOMNI_IMAGE:-sidomni-app:latest}
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+    container_name: sidomni-migrate
+    restart: "no"
+    command: ["pnpm", "db:migrate"]
+    env_file:
+      - ${SIDOMNI_MIGRATE_ENV_FILE:-../.env.migrate.oracle}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sidomni_internal
+
+volumes:
+  sidomni_postgres_data:
+  sidomni_storage:
+  sidomni_caddy_data:
+  sidomni_caddy_config:
+
+networks:
+  sidomni_internal:
+    driver: bridge

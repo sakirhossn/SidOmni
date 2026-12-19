@@ -144,7 +144,9 @@ pnpm test:e2e
 | Document | Description |
 |---|---|
 | [Environment Setup Guide](./docs/ENVIRONMENT-SETUP.md) | Windows/Linux/macOS installation, secret generation & Supabase Auth setup |
-| [Deployment & Rollback Guide](./docs/DEPLOYMENT.md) | Staging/Production checklists, rollback procedure & estimated hosting requirements |
+| [Deployment & Rollback Guide](./docs/DEPLOYMENT.md) | DigitalOcean `BLR1` checklist, rollback procedure & hosting requirements |
+| [Oracle Cloud Always Free Guide](./docs/ORACLE-CLOUD-FREE-TIER-DEPLOYMENT.md) | OCI Ampere A1 ARM64 (`2 OCPU / 12 GB`), [ARM64 Report](./docs/ARM64-COMPATIBILITY-REPORT.md) & [Self-Hosted PG Backups](./docs/SELF-HOSTED-POSTGRESQL-BACKUP-GUIDE.md) |
+| [Final Development Closure Report](./docs/FINAL-DEVELOPMENT-CLOSURE-REPORT.md) | Complete v1.0.0-rc closure summary & externally gated items |
 | [Production Readiness Checklist](./docs/PRODUCTION-READINESS-CHECKLIST.md) | Release gates, verified test results, cutover checklist & known limitations |
 | [Release Notes (v1.0.0-rc)](./docs/RELEASE-NOTES-v1.0.0-rc.md) | Release candidate summary, security/supply-chain fixes & approval gates |
 | [Channel Integration Guide](./docs/CHANNEL-INTEGRATION-GUIDE.md) | Shopify, WooCommerce & Custom Web setup, HMAC & AES-256-GCM security |
