@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { API_ERROR_CODES } from '@sidomni/shared';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 
@@ -17,6 +17,7 @@ export interface VerifiedJwtClaims {
 
 @Injectable()
 export class JwtVerifierService {
+  private readonly logger = new Logger(JwtVerifierService.name);
   private jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
   private cachedJwksUrl: string | null = null;
 
@@ -56,7 +57,7 @@ export class JwtVerifierService {
           issuer,
           audience,
           algorithms: ['HS256'],
-          clockTolerance: 5,
+          clockTolerance: 30,
         });
         payload = result.payload;
       } else if (jwks) {
@@ -65,7 +66,7 @@ export class JwtVerifierService {
           issuer,
           audience,
           algorithms: ['ES256', 'RS256'],
-          clockTolerance: 5,
+          clockTolerance: 30,
         });
         payload = result.payload;
       } else {
@@ -145,6 +146,13 @@ export class JwtVerifierService {
       };
     } catch (err) {
       if (err instanceof UnauthorizedException) throw err;
+      const errCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String(err.code)
+          : err instanceof Error
+            ? err.name
+            : 'UNKNOWN';
+      this.logger.warn(JSON.stringify({ eventType: 'JWT_VERIFICATION_FAILED', errCode }));
       throw new UnauthorizedException({
         errorCode: API_ERROR_CODES.UNAUTHORIZED,
         message: 'Invalid or expired authentication token',

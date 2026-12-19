@@ -40,6 +40,7 @@ const loginSchema = z.object({
 
 const sessionExchangeSchema = z.object({
   accessToken: z.string().min(20),
+  refreshToken: z.string().min(10).optional(),
   organizationId: z.uuid().optional(),
 });
 
@@ -74,14 +75,38 @@ export class AuthController {
     @Inject(JwtVerifierService) private readonly jwtVerifier: JwtVerifierService,
   ) {}
 
-  private cookieOptions(maxAgeMs: number, httpOnly = true) {
+  private isSecureRequest(req?: Request): boolean {
+    if (process.env.COOKIE_SECURE === 'true' || process.env.NODE_ENV === 'production') {
+      return true;
+    }
+    if (!req) return false;
+    const headers = req.headers as Record<string, string | string[] | undefined> | undefined;
+    const rawProto = headers?.['x-forwarded-proto'];
+    const protoValue = Array.isArray(rawProto) ? rawProto[0] : rawProto;
+    const forwardedProto = protoValue?.split(',')[0]?.trim().toLowerCase();
+    return req.secure || forwardedProto === 'https';
+  }
+
+  private cookieOptions(maxAgeMs: number, httpOnly = true, req?: Request) {
     return {
       httpOnly,
-      secure: process.env.COOKIE_SECURE === 'true' || process.env.NODE_ENV === 'production',
+      secure: this.isSecureRequest(req),
       sameSite: 'lax' as const,
       path: '/',
       maxAge: maxAgeMs,
     };
+  }
+
+  private clearAuthCookies(res: Response, req?: Request): void {
+    const opts = {
+      httpOnly: true,
+      secure: this.isSecureRequest(req),
+      sameSite: 'lax' as const,
+      path: '/',
+    };
+    res.clearCookie('sidomni_access_token', opts);
+    res.clearCookie('sidomni_refresh_token', opts);
+    res.clearCookie('sidomni_org_id', opts);
   }
 
   private async listUserMemberships(userId: string): Promise<MembershipDiscoveryRow[]> {
@@ -113,10 +138,10 @@ export class AuthController {
 
   @Public()
   @Get('csrf')
-  getCsrfToken(@Res({ passthrough: true }) res: Response) {
+  getCsrfToken(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const secret = process.env.CSRF_SECRET ?? '';
     const token = generateCsrfCookieValue(secret);
-    res.cookie(CSRF_COOKIE_NAME, token, this.cookieOptions(12 * 3600_000, false));
+    res.cookie(CSRF_COOKIE_NAME, token, this.cookieOptions(12 * 3600_000, false, req));
     return { csrfToken: token };
   }
 
@@ -449,8 +474,163 @@ export class AuthController {
     }
 
     const remainingMs = Math.max(60_000, sessionRecord.expiresAt.getTime() - now.getTime());
-    res.cookie('sidomni_access_token', parsed.data.accessToken, this.cookieOptions(remainingMs, true));
-    res.cookie('sidomni_org_id', targetMembership.organization_id, this.cookieOptions(remainingMs, true));
+    res.cookie('sidomni_access_token', parsed.data.accessToken, this.cookieOptions(remainingMs, true, req));
+    if (parsed.data.refreshToken) {
+      res.cookie(
+        'sidomni_refresh_token',
+        parsed.data.refreshToken,
+        this.cookieOptions(remainingMs, true, req),
+      );
+    }
+    res.cookie('sidomni_org_id', targetMembership.organization_id, this.cookieOptions(remainingMs, true, req));
+
+    return {
+      userId: claims.userId,
+      organizationId: targetMembership.organization_id,
+      role: targetMembership.role_code,
+      aal: claims.aal,
+      expiresAt: sessionRecord.expiresAt.toISOString(),
+    };
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 900_000 } })
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  async refreshSession(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const cookies = req.cookies as Record<string, string | undefined> | undefined;
+    const refreshToken = cookies?.sidomni_refresh_token;
+    const requestedOrgId = req.header('x-organization-id') ?? cookies?.sidomni_org_id;
+
+    if (!refreshToken) {
+      throw new UnauthorizedException({
+        errorCode: API_ERROR_CODES.UNAUTHORIZED,
+        message: 'Refresh token is missing',
+      });
+    }
+
+    const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, '');
+    const anonKey = process.env.SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !anonKey) {
+      throw new ServiceUnavailableException({
+        errorCode: API_ERROR_CODES.INTERNAL_ERROR,
+        message: 'Authentication provider is not configured',
+      });
+    }
+
+    let tokenRes: globalThis.Response;
+    try {
+      tokenRes = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: anonKey,
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+    } catch {
+      throw new ServiceUnavailableException({
+        errorCode: API_ERROR_CODES.INTERNAL_ERROR,
+        message: 'Authentication provider is temporarily unavailable',
+      });
+    }
+
+    if (!tokenRes.ok) {
+      this.clearAuthCookies(res, req);
+      throw new UnauthorizedException({
+        errorCode: API_ERROR_CODES.SESSION_EXPIRED,
+        message: 'Session refresh failed; please sign in again',
+      });
+    }
+
+    const tokenBody = (await tokenRes.json()) as { access_token?: string; refresh_token?: string };
+    if (!tokenBody.access_token) {
+      this.clearAuthCookies(res, req);
+      throw new UnauthorizedException({
+        errorCode: API_ERROR_CODES.SESSION_EXPIRED,
+        message: 'Session refresh failed; please sign in again',
+      });
+    }
+
+    const claims = await this.jwtVerifier.verifyAccessToken(tokenBody.access_token);
+    const memberships = await this.listUserMemberships(claims.userId);
+    if (memberships.length === 0) {
+      this.clearAuthCookies(res, req);
+      throw new ForbiddenException({
+        errorCode: API_ERROR_CODES.ORG_ACCESS_DENIED,
+        message: 'No active organization membership found',
+      });
+    }
+
+    const targetMembership = requestedOrgId
+      ? memberships.find((m) => m.organization_id === requestedOrgId)
+      : memberships[0];
+
+    if (!targetMembership) {
+      this.clearAuthCookies(res, req);
+      throw new ForbiddenException({
+        errorCode: API_ERROR_CODES.ORG_ACCESS_DENIED,
+        message: 'Requested organization membership not found',
+      });
+    }
+
+    const now = new Date();
+    const sessionRecord = await this.prisma.runInTenant(targetMembership.organization_id, async (tx) => {
+      const existing = await tx.userSession.findUnique({
+        where: { providerSessionId: claims.providerSessionId },
+      });
+
+      if (!existing || existing.userId !== claims.userId) {
+        return { rejected: 'NOT_FOUND' as const };
+      }
+      if (existing.status === 'REVOKED' || existing.revokedAt !== null) {
+        return { rejected: 'REVOKED' as const };
+      }
+      if (existing.status === 'EXPIRED' || existing.expiresAt <= now) {
+        if (existing.status !== 'EXPIRED') {
+          await tx.userSession.update({
+            where: { id: existing.id },
+            data: { status: 'EXPIRED' },
+          });
+        }
+        return { rejected: 'EXPIRED' as const };
+      }
+
+      const idleMinutes = MFA_REQUIRED_ROLES.has(targetMembership.role_code as RoleCode)
+        ? Number(process.env.SESSION_PRIVILEGED_IDLE_TIMEOUT_MINUTES ?? 15)
+        : Number(process.env.SESSION_IDLE_TIMEOUT_MINUTES ?? 30);
+      if (existing.lastActivityAt.getTime() + idleMinutes * 60_000 <= now.getTime()) {
+        await tx.userSession.update({
+          where: { id: existing.id },
+          data: { status: 'REVOKED', revokedAt: now, revokedReason: 'IDLE_TIMEOUT' },
+        });
+        return { rejected: 'IDLE_TIMEOUT' as const };
+      }
+
+      // Refresh NEVER extends expiresAt and NEVER resets stepUpVerifiedAt
+      return tx.userSession.update({
+        where: { id: existing.id },
+        data: { aal: claims.aal, lastActivityAt: now },
+      });
+    });
+
+    if ('rejected' in sessionRecord) {
+      this.clearAuthCookies(res, req);
+      throw new UnauthorizedException({
+        errorCode:
+          sessionRecord.rejected === 'REVOKED'
+            ? API_ERROR_CODES.SESSION_REVOKED
+            : API_ERROR_CODES.SESSION_EXPIRED,
+        message: 'Session is no longer valid; please sign in again',
+      });
+    }
+
+    const remainingMs = Math.max(60_000, sessionRecord.expiresAt.getTime() - now.getTime());
+    res.cookie('sidomni_access_token', tokenBody.access_token, this.cookieOptions(remainingMs, true, req));
+    if (tokenBody.refresh_token) {
+      res.cookie('sidomni_refresh_token', tokenBody.refresh_token, this.cookieOptions(remainingMs, true, req));
+    }
+    res.cookie('sidomni_org_id', targetMembership.organization_id, this.cookieOptions(remainingMs, true, req));
 
     return {
       userId: claims.userId,
@@ -654,7 +834,7 @@ export class AuthController {
     });
 
     const remainingMs = Math.max(60_000, updatedSession.expiresAt.getTime() - verifiedAt.getTime());
-    res.cookie('sidomni_access_token', freshAal2Token, this.cookieOptions(remainingMs, true));
+    res.cookie('sidomni_access_token', freshAal2Token, this.cookieOptions(remainingMs, true, req));
 
     return { status: 'step_up_verified', stepUpVerifiedAt: verifiedAt.toISOString() };
   }
@@ -722,7 +902,7 @@ export class AuthController {
       const maxHours = isPrivileged
         ? Number(process.env.PRIVILEGED_SESSION_MAX_HOURS ?? 8)
         : Number(process.env.SESSION_MAX_LIFETIME_HOURS ?? 12);
-      res.cookie('sidomni_org_id', targetOrgId, this.cookieOptions(maxHours * 3600_000, true));
+      res.cookie('sidomni_org_id', targetOrgId, this.cookieOptions(maxHours * 3600_000, true, req));
 
       return {
         organizationId: targetOrgId,
@@ -761,8 +941,7 @@ export class AuthController {
     });
 
     await this.revokeAtProvider(auth.accessToken, 'local');
-    res.clearCookie('sidomni_access_token', { path: '/' });
-    res.clearCookie('sidomni_org_id', { path: '/' });
+    this.clearAuthCookies(res, req);
     return { status: 'logged_out' };
   }
 
@@ -792,8 +971,7 @@ export class AuthController {
     });
 
     await this.revokeAtProvider(auth.accessToken, 'global');
-    res.clearCookie('sidomni_access_token', { path: '/' });
-    res.clearCookie('sidomni_org_id', { path: '/' });
+    this.clearAuthCookies(res, req);
     return { status: 'all_sessions_revoked' };
   }
 

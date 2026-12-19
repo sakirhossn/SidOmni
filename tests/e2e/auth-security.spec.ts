@@ -250,4 +250,130 @@ test.describe('Authentication Security Regression Suite (P0)', () => {
       expect(reqUrl).not.toContain('123456');
     }
   });
+
+  test('TOTP retry issues fresh challenge, rejects invalid code, prevents duplicate submit, and sends AAL2 token', async ({
+    page,
+  }) => {
+    const aal1Jwt = createSyntheticJwt('aal1');
+    const aal2Jwt = createSyntheticJwt('aal2');
+    let challengeCounter = 0;
+    let verifyAttempts = 0;
+    let sessionExchangePayload: { accessToken?: string; refreshToken?: string } | null = null;
+
+    await page.route('**/api/v1/auth/csrf', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ csrfToken: 'synthetic-csrf-token' }),
+      });
+    });
+    await page.route('**/api/v1/auth/login', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ accessToken: aal1Jwt, refreshToken: 'synthetic-refresh-token' }),
+      });
+    });
+    await page.route('**/auth/v1/user', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: '00000000-0000-4000-8000-000000000001',
+          email: SYNTHETIC_EMAIL,
+          factors: [
+            {
+              id: '00000000-0000-4000-8000-000000000010',
+              factor_type: 'totp',
+              status: 'verified',
+            },
+          ],
+        }),
+      });
+    });
+    await page.route('**/auth/v1/factors/*/challenge', async (route) => {
+      challengeCounter += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: `00000000-0000-4000-8000-00000000002${challengeCounter}`,
+          type: 'totp',
+        }),
+      });
+    });
+    await page.route('**/auth/v1/factors/*/verify', async (route) => {
+      verifyAttempts += 1;
+      const body = route.request().postDataJSON() as { challenge_id?: string; code?: string };
+      if (body.code === '000000') {
+        await route.fulfill({
+          status: 422,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Invalid TOTP code', error_code: 'mfa_verification_failed' }),
+        });
+        return;
+      }
+      // Ensure retry used a fresh challenge ID rather than the stale first challenge
+      expect(body.challenge_id).not.toBe('00000000-0000-4000-8000-000000000021');
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          access_token: aal2Jwt,
+          refresh_token: 'synthetic-refresh-token-aal2',
+          token_type: 'bearer',
+          expires_in: 3600,
+          user: { id: '00000000-0000-4000-8000-000000000001', email: SYNTHETIC_EMAIL },
+        }),
+      });
+    });
+    await page.route('**/api/v1/auth/session', async (route) => {
+      sessionExchangePayload = route.request().postDataJSON() as {
+        accessToken?: string;
+        refreshToken?: string;
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          userId: '00000000-0000-4000-8000-000000000001',
+          organizationId: '00000000-0000-4000-8000-000000000099',
+          role: 'ORG_OWNER',
+          aal: 'aal2',
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        }),
+      });
+    });
+
+    await page.goto('/login?reason=session_invalid');
+    await expect(page.getByText(/session is no longer valid/i)).toBeVisible();
+
+    await page.getByLabel('Work Email').fill(SYNTHETIC_EMAIL);
+    await page.getByLabel('Password').fill(SYNTHETIC_PASSWORD);
+    await page.getByRole('button', { name: /sign in/i }).click();
+
+    await expect(page.getByRole('heading', { name: /Two-Factor Verification/i })).toBeVisible();
+    // Obsolete session_invalid banner is cleared upon MFA transition
+    await expect(page.getByText(/session is no longer valid/i)).not.toBeVisible();
+
+    // Enter invalid code -> rejected and fresh challenge automatically issued
+    await page.getByLabel('6-Digit Authenticator Code').fill('000000');
+    await page.getByRole('button', { name: /Verify & Continue/i }).click();
+    await expect(page.getByText(/Invalid or expired verification code/i)).toBeVisible();
+    expect(challengeCounter).toBe(2);
+
+    // Explicit Retry Verification issues another fresh challenge
+    await page.getByRole('button', { name: /Retry Verification/i }).click();
+    await expect(page.getByText(/Fresh verification challenge issued/i)).toBeVisible();
+    expect(challengeCounter).toBe(3);
+
+    // Paste formatted 6-digit code and verify AAL2 token is exchanged
+    await page.getByLabel('6-Digit Authenticator Code').fill('654 321');
+    await expect(page.getByLabel('6-Digit Authenticator Code')).toHaveValue('654321');
+    await page.getByRole('button', { name: /Verify & Continue/i }).click();
+
+    await expect.poll(() => sessionExchangePayload?.accessToken).toBe(aal2Jwt);
+    expect(sessionExchangePayload?.refreshToken).toBe('synthetic-refresh-token-aal2');
+    expect(verifyAttempts).toBe(2);
+  });
 });

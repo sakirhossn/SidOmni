@@ -29,6 +29,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const apiUrl = getApiUrl();
   let verifiedUser: ShellUserSummary | null = null;
+  let failureReason: 'session_invalid' | 'session_expired' | 'session_revoked' = 'session_invalid';
 
   try {
     const res = await fetch(`${apiUrl}/api/v1/auth/me`, {
@@ -50,13 +51,20 @@ export default async function DashboardLayout({ children }: { children: React.Re
         organizationName: activeOrg?.name ?? 'Organization',
         organizations: me.organizations,
       };
+    } else {
+      const errBody = (await res.json().catch(() => ({}))) as { errorCode?: string };
+      if (errBody.errorCode === 'SESSION_REVOKED') {
+        failureReason = 'session_revoked';
+      } else if (errBody.errorCode === 'SESSION_EXPIRED') {
+        failureReason = 'session_expired';
+      }
     }
   } catch {
     verifiedUser = null;
   }
 
   if (!verifiedUser) {
-    redirect('/login?reason=session_invalid');
+    redirect(`/login?reason=${failureReason}`);
   }
 
   return (

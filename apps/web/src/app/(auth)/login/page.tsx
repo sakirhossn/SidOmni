@@ -1,9 +1,9 @@
 'use client';
 
-import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Lock, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { SidOmniLogo } from '@/components/brand/sidomni-logo';
 import { ThemeToggle } from '@/components/theme/theme-toggle';
 import { StatusIndicator } from '@/components/ui/badge';
@@ -29,7 +29,8 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const reason = searchParams.get('reason') ?? '';
   const nextPath = getSafeRedirectPath(searchParams.get('next'));
-  const reasonMessage = REASON_MESSAGES[reason] ?? null;
+  const [reasonDismissed, setReasonDismissed] = useState(false);
+  const reasonMessage = reasonDismissed ? null : (REASON_MESSAGES[reason] ?? null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -37,12 +38,26 @@ function LoginForm() {
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [mfaChallengeId, setMfaChallengeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const totpInputRef = useRef<HTMLInputElement | null>(null);
 
-  const exchangeSession = async (accessToken: string) => {
+  useEffect(() => {
+    if (mfaFactorId) {
+      totpInputRef.current?.focus();
+    }
+  }, [mfaFactorId, mfaChallengeId]);
+
+  const normalizeTotpInput = (raw: string): string => raw.replace(/\D/g, '').slice(0, 6);
+
+  const exchangeSession = async (accessToken: string, refreshToken?: string) => {
     const apiUrl = getApiUrl();
     const csrfRes = await fetch(`${apiUrl}/api/v1/auth/csrf`, { credentials: 'include' });
-    const csrfData = (await csrfRes.json()) as { csrfToken?: string };
+    if (!csrfRes.ok) {
+      throw new Error('Unable to initialize secure session. Please try again.');
+    }
+    const csrfData = (await csrfRes.json().catch(() => ({}))) as { csrfToken?: string };
 
     const res = await fetch(`${apiUrl}/api/v1/auth/session`, {
       method: 'POST',
@@ -51,19 +66,43 @@ function LoginForm() {
         'Content-Type': 'application/json',
         ...(csrfData.csrfToken ? { 'X-CSRF-Token': csrfData.csrfToken } : {}),
       },
-      body: JSON.stringify({ accessToken }),
+      body: JSON.stringify({
+        accessToken,
+        ...(refreshToken ? { refreshToken } : {}),
+      }),
     });
 
     if (!res.ok) {
       const errBody = (await res.json().catch(() => ({}))) as { message?: string };
       throw new Error(errBody.message ?? 'Unable to establish application session');
     }
-    router.push(nextPath);
+    setReasonDismissed(true);
+    setError(null);
+    router.replace(nextPath);
+    router.refresh();
+  };
+
+  const issueFreshChallenge = async (factorId: string): Promise<string> => {
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) {
+      throw new Error('Authentication provider unavailable');
+    }
+    const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({
+      factorId,
+    });
+    if (challengeErr || !challenge.id) {
+      throw new Error('Unable to start a fresh verification challenge. Please restart sign-in.');
+    }
+    setMfaChallengeId(challenge.id);
+    return challenge.id;
   };
 
   const handlePasswordSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setError(null);
+    setStatusNote(null);
     setSubmitting(true);
 
     try {
@@ -73,6 +112,9 @@ function LoginForm() {
           'Authentication provider is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.',
         );
       }
+
+      // Clear any stale local Supabase client state before establishing a new sign-in session
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
 
       const apiUrl = getApiUrl();
       const csrfRes = await fetch(`${apiUrl}/api/v1/auth/csrf`, { credentials: 'include' });
@@ -131,53 +173,133 @@ function LoginForm() {
         const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({
           factorId: totp.id,
         });
-        if (challengeErr) {
+        if (challengeErr || !challenge.id) {
           throw new Error('Failed to start MFA verification challenge');
         }
+        setReasonDismissed(true);
         setMfaFactorId(totp.id);
         setMfaChallengeId(challenge.id);
+        setTotpCode('');
         return;
       }
 
-      await exchangeSession(accessToken);
+      await exchangeSession(accessToken, refreshToken);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleMfaVerify = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!mfaFactorId || !mfaChallengeId) return;
+    if (!mfaFactorId || submittingRef.current) return;
+
+    const normalizedCode = normalizeTotpInput(totpCode);
+    if (normalizedCode.length !== 6) {
+      setError('Enter a valid 6-digit numeric code from your authenticator app.');
+      return;
+    }
+
+    submittingRef.current = true;
     setError(null);
+    setStatusNote(null);
     setSubmitting(true);
 
     try {
       const supabase = createSupabaseBrowserClient();
       if (!supabase) throw new Error('Authentication provider unavailable');
 
-      const { error: verifyErr } = await supabase.auth.mfa.verify({
+      const activeChallengeId = mfaChallengeId ?? (await issueFreshChallenge(mfaFactorId));
+
+      const { data: verifyData, error: verifyErr } = await supabase.auth.mfa.verify({
         factorId: mfaFactorId,
-        challengeId: mfaChallengeId,
-        code: totpCode.trim(),
+        challengeId: activeChallengeId,
+        code: normalizedCode,
       });
 
       if (verifyErr) {
-        throw new Error('Invalid verification code');
+        // Refresh challenge automatically so the user never retries against a stale/consumed challenge ID
+        await issueFreshChallenge(mfaFactorId).catch(() => {
+          setMfaChallengeId(null);
+        });
+        setTotpCode('');
+        const rawMsg = verifyErr.message.toLowerCase();
+        if (rawMsg.includes('expired')) {
+          throw new Error(
+            'This verification code or challenge has expired. A fresh challenge is ready—enter your latest 6-digit code.',
+          );
+        }
+        if (rawMsg.includes('rate') || rawMsg.includes('too many')) {
+          throw new Error('Too many verification attempts. Please wait briefly before trying again.');
+        }
+        throw new Error(
+          'Invalid or expired verification code. Enter the current 6-digit code from your authenticator app.',
+        );
       }
 
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (!sessionData.session) {
-        throw new Error('Verified session unavailable');
+      const verifiedPayload = verifyData as
+        | { access_token?: string; refresh_token?: string }
+        | null
+        | undefined;
+
+      let aal2AccessToken = verifiedPayload?.access_token;
+      let aal2RefreshToken = verifiedPayload?.refresh_token;
+
+      if (aal2AccessToken && aal2RefreshToken) {
+        await supabase.auth.setSession({
+          access_token: aal2AccessToken,
+          refresh_token: aal2RefreshToken,
+        });
+      } else {
+        const { data: sessionData } = await supabase.auth.getSession();
+        aal2AccessToken = aal2AccessToken ?? sessionData.session?.access_token;
+        aal2RefreshToken = aal2RefreshToken ?? sessionData.session?.refresh_token;
       }
 
-      await exchangeSession(sessionData.session.access_token);
+      if (!aal2AccessToken) {
+        throw new Error('Verified AAL2 session unavailable. Please click Retry Verification or Restart Sign-In.');
+      }
+
+      await exchangeSession(aal2AccessToken, aal2RefreshToken);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'MFA verification failed');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
+  };
+
+  const handleRetryVerification = async () => {
+    if (!mfaFactorId || submittingRef.current) return;
+    submittingRef.current = true;
+    setError(null);
+    setStatusNote(null);
+    setSubmitting(true);
+    try {
+      await issueFreshChallenge(mfaFactorId);
+      setTotpCode('');
+      setStatusNote('Fresh verification challenge issued. Enter the latest 6-digit code.');
+      totpInputRef.current?.focus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to refresh verification challenge');
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleRestartSignIn = async () => {
+    if (submittingRef.current) return;
+    setMfaFactorId(null);
+    setMfaChallengeId(null);
+    setTotpCode('');
+    setPassword('');
+    setError(null);
+    setStatusNote(null);
+    const supabase = createSupabaseBrowserClient();
+    await supabase?.auth.signOut({ scope: 'local' }).catch(() => undefined);
   };
 
   return (
@@ -202,12 +324,21 @@ function LoginForm() {
             <StatusIndicator tone="info" label="Invite-Only" />
           </div>
 
-          {reasonMessage && !error && (
+          {reasonMessage && !error && !statusNote && (
             <div
               role="status"
               className="mb-4 rounded-[8px] border border-[var(--color-info)] bg-[var(--color-info-bg)] px-3 py-2 text-[13px] text-[var(--color-info)]"
             >
               {reasonMessage}
+            </div>
+          )}
+
+          {statusNote && !error && (
+            <div
+              role="status"
+              className="mb-4 rounded-[8px] border border-[var(--color-primary)] bg-[var(--color-selected-bg)] px-3 py-2 text-[13px] text-[var(--color-foreground)]"
+            >
+              {statusNote}
             </div>
           )}
 
@@ -263,29 +394,78 @@ function LoginForm() {
                 </div>
               </div>
               <Button type="submit" disabled={submitting} className="w-full justify-center">
-                <Lock className="h-4 w-4" aria-hidden="true" />
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Lock className="h-4 w-4" aria-hidden="true" />
+                )}
                 <span>{submitting ? 'Signing in...' : 'Sign in'}</span>
               </Button>
             </form>
           ) : (
             <form method="post" action="/api/auth/login" onSubmit={handleMfaVerify} className="space-y-4">
-              <InputField
-                label="6-Digit Authenticator Code"
-                type="text"
-                name="totpCode"
-                autoComplete="one-time-code"
-                inputMode="numeric"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                required
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
-                hint="Enter the TOTP code from your authenticator app."
-              />
-              <Button type="submit" disabled={submitting} className="w-full justify-center">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="login-totp-code"
+                  className="text-[12px] font-medium text-[var(--color-foreground)]"
+                >
+                  6-Digit Authenticator Code
+                </label>
+                <input
+                  ref={totpInputRef}
+                  id="login-totp-code"
+                  type="text"
+                  name="totpCode"
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  required
+                  disabled={submitting}
+                  placeholder="000000"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(normalizeTotpInput(e.target.value))}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    const pasted = e.clipboardData.getData('text');
+                    setTotpCode(normalizeTotpInput(pasted));
+                  }}
+                  aria-describedby="totp-helper-text"
+                  className="min-h-[44px] sm:min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 font-mono text-[18px] tracking-[0.25em] text-[var(--color-foreground)] placeholder:text-[var(--color-muted-foreground)] transition-colors duration-150"
+                />
+                <p id="totp-helper-text" className="text-[12px] text-[var(--color-muted-foreground)]">
+                  Authenticator codes rotate every 30 seconds. If your code just expired, wait for the next 6-digit code or click Retry Verification. Ensure your device clock is set to automatic.
+                </p>
+              </div>
+              <Button type="submit" disabled={submitting || totpCode.length !== 6} className="w-full justify-center">
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                )}
                 <span>{submitting ? 'Verifying...' : 'Verify & Continue'}</span>
               </Button>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={submitting}
+                  onClick={handleRetryVerification}
+                  className="w-full justify-center"
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  <span>Retry Verification</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={submitting}
+                  onClick={handleRestartSignIn}
+                  className="w-full justify-center"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  <span>Restart Sign-In</span>
+                </Button>
+              </div>
             </form>
           )}
 

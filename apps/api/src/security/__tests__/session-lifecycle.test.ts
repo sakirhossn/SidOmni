@@ -590,4 +590,169 @@ describe('Session lifecycle & replay protection regression tests', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('refreshes expired access token via POST /auth/refresh without extending expiresAt and sets Secure cookies on HTTPS proxy', async () => {
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key';
+    process.env.COOKIE_SECURE = 'false';
+
+    const originalExpiry = new Date(Date.now() + 3600_000);
+    const updateMock = vi.fn().mockResolvedValue({
+      id: SESS_ID,
+      expiresAt: originalExpiry,
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          access_token: 'refreshed-aal2-jwt-token',
+          refresh_token: 'rotated-refresh-token',
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const mockTx = {
+      userSession: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: SESS_ID,
+          organizationId: ORG_ID,
+          userId: USER_ID,
+          providerSessionId: 'prov-sess-1',
+          status: 'ACTIVE',
+          revokedAt: null,
+          lastActivityAt: new Date(),
+          expiresAt: originalExpiry,
+          stepUpVerifiedAt: new Date(Date.now() - 300_000),
+        }),
+        update: updateMock,
+      },
+    };
+    const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([
+        {
+          organization_id: ORG_ID,
+          organization_name: 'Acme',
+          organization_slug: 'acme',
+          role_code: 'ORG_OWNER',
+        },
+      ]),
+      runInTenant: vi.fn(async (_orgId: string, fn: (tx: unknown) => Promise<unknown>) => fn(mockTx)),
+    } as unknown as PrismaService;
+    const jwtVerifier = {
+      verifyAccessToken: vi.fn().mockResolvedValue({
+        userId: USER_ID,
+        email: 'owner@acme.in',
+        emailVerified: true,
+        providerSessionId: 'prov-sess-1',
+        aal: 'aal2',
+        issuedAt: new Date(),
+        expiresAt: new Date(Date.now() + 3600_000),
+      }),
+    } as unknown as JwtVerifierService;
+
+    const controller = new AuthController(prisma, jwtVerifier);
+    const req = {
+      cookies: { sidomni_refresh_token: 'old-refresh-token', sidomni_org_id: ORG_ID },
+      secure: false,
+      headers: { 'x-forwarded-proto': 'https' },
+      header: (name: string) => (name.toLowerCase() === 'x-forwarded-proto' ? 'https' : undefined),
+    } as unknown as AuthenticatedRequest;
+    const cookieMock = vi.fn();
+    const res = { cookie: cookieMock, clearCookie: vi.fn() } as unknown as never;
+
+    try {
+      const result = await controller.refreshSession(req, res);
+      expect(result.aal).toBe('aal2');
+      expect(result.organizationId).toBe(ORG_ID);
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      const updateArg = updateMock.mock.calls[0]?.[0] as {
+        where: { id: string };
+        data: { aal: string; lastActivityAt: Date };
+      };
+      expect(updateArg.where).toEqual({ id: SESS_ID });
+      expect(updateArg.data.aal).toBe('aal2');
+      expect(updateArg.data.lastActivityAt).toBeInstanceOf(Date);
+      expect(cookieMock).toHaveBeenCalledWith(
+        'sidomni_access_token',
+        'refreshed-aal2-jwt-token',
+        expect.objectContaining({ httpOnly: true, secure: true, sameSite: 'lax' }),
+      );
+      expect(cookieMock).toHaveBeenCalledWith(
+        'sidomni_refresh_token',
+        'rotated-refresh-token',
+        expect.objectContaining({ httpOnly: true, secure: true, sameSite: 'lax' }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('rejects refresh and clears cookies when session is revoked', async () => {
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key';
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          access_token: 'refreshed-aal2-jwt-token',
+          refresh_token: 'rotated-refresh-token',
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const mockTx = {
+      userSession: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: SESS_ID,
+          organizationId: ORG_ID,
+          userId: USER_ID,
+          providerSessionId: 'prov-sess-1',
+          status: 'REVOKED',
+          revokedAt: new Date(),
+          lastActivityAt: new Date(),
+          expiresAt: new Date(Date.now() + 3600_000),
+        }),
+      },
+    };
+    const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([
+        {
+          organization_id: ORG_ID,
+          organization_name: 'Acme',
+          organization_slug: 'acme',
+          role_code: 'ORG_OWNER',
+        },
+      ]),
+      runInTenant: vi.fn(async (_orgId: string, fn: (tx: unknown) => Promise<unknown>) => fn(mockTx)),
+    } as unknown as PrismaService;
+    const jwtVerifier = {
+      verifyAccessToken: vi.fn().mockResolvedValue({
+        userId: USER_ID,
+        email: 'owner@acme.in',
+        emailVerified: true,
+        providerSessionId: 'prov-sess-1',
+        aal: 'aal2',
+        issuedAt: new Date(),
+        expiresAt: new Date(Date.now() + 3600_000),
+      }),
+    } as unknown as JwtVerifierService;
+
+    const controller = new AuthController(prisma, jwtVerifier);
+    const req = {
+      cookies: { sidomni_refresh_token: 'old-refresh-token', sidomni_org_id: ORG_ID },
+      secure: false,
+      header: () => undefined,
+    } as unknown as AuthenticatedRequest;
+    const clearCookieMock = vi.fn();
+    const res = { cookie: vi.fn(), clearCookie: clearCookieMock } as unknown as never;
+
+    try {
+      await expect(controller.refreshSession(req, res)).rejects.toThrow(UnauthorizedException);
+      expect(clearCookieMock).toHaveBeenCalledWith('sidomni_access_token', expect.any(Object));
+      expect(clearCookieMock).toHaveBeenCalledWith('sidomni_refresh_token', expect.any(Object));
+      expect(clearCookieMock).toHaveBeenCalledWith('sidomni_org_id', expect.any(Object));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
