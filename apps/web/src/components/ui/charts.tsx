@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useId, useState } from 'react';
 
 export interface TrendPoint {
@@ -122,6 +123,11 @@ export function AreaTrendChart({
   const yTicks = [0, 0.25, 0.5, 0.75, 1];
   const labelStep = Math.max(1, Math.ceil(data.length / 7));
   const activePoint = hoverIdx !== null ? data[hoverIdx] : null;
+  const isSingleDay = data.length === 1;
+  const singleDayPoint = isSingleDay ? data[0] : null;
+
+  const seenPrimaryLabels = new Set<string>();
+  const seenSecondaryValues = new Set<number>();
 
   return (
     <div className="relative w-full">
@@ -138,6 +144,17 @@ export function AreaTrendChart({
             </span>
           )}
         </div>
+        {singleDayPoint && !activePoint && (
+          <div className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-2.5 py-1 text-[12px] tabular-nums">
+            <span className="font-medium text-[var(--color-foreground)]">Single-day snapshot ({singleDayPoint.label}):</span>{' '}
+            <span className="font-semibold text-[var(--color-primary)]">{formatPrimary(singleDayPoint.primary)}</span>
+            {secondaryLabel && singleDayPoint.secondary !== undefined && (
+              <span className="ml-2 text-[var(--color-muted-foreground)]">
+                ({formatSecondary(singleDayPoint.secondary)})
+              </span>
+            )}
+          </div>
+        )}
         {activePoint && (
           <div className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-2.5 py-1 text-[12px] tabular-nums">
             <span className="font-medium text-[var(--color-foreground)]">{activePoint.label}:</span>{' '}
@@ -167,6 +184,14 @@ export function AreaTrendChart({
 
         {yTicks.map((t) => {
           const y = padT + plotH - t * plotH;
+          const rawPrimaryLabel = formatPrimary(Math.round(maxP * t));
+          const showPrimaryLabel = !seenPrimaryLabels.has(rawPrimaryLabel);
+          if (showPrimaryLabel) seenPrimaryLabels.add(rawPrimaryLabel);
+
+          const rawSecondaryVal = Math.round(maxS * t);
+          const showSecondaryLabel = Boolean(secondaryLabel) && !seenSecondaryValues.has(rawSecondaryVal);
+          if (showSecondaryLabel) seenSecondaryValues.add(rawSecondaryVal);
+
           return (
             <g key={t}>
               <line
@@ -178,34 +203,52 @@ export function AreaTrendChart({
                 strokeDasharray={t === 0 ? undefined : '3 3'}
                 strokeWidth="1"
               />
-              <text
-                x={padL - 8}
-                y={y + 4}
-                textAnchor="end"
-                fontSize="10"
-                fill="var(--color-muted-foreground)"
-                className="tabular-nums"
-              >
-                {formatPrimary(Math.round(maxP * t))}
-              </text>
-              {secondaryLabel && (
+              {showPrimaryLabel && (
+                <text
+                  x={padL - 8}
+                  y={y + 4}
+                  textAnchor="end"
+                  fontSize="11"
+                  fill="var(--color-muted-foreground)"
+                  className="tabular-nums"
+                >
+                  {rawPrimaryLabel}
+                </text>
+              )}
+              {showSecondaryLabel && (
                 <text
                   x={width - padR + 8}
                   y={y + 4}
                   textAnchor="start"
-                  fontSize="10"
+                  fontSize="11"
                   fill="var(--color-muted-foreground)"
                   className="tabular-nums"
                 >
-                  {Math.round(maxS * t)}
+                  {rawSecondaryVal}
                 </text>
               )}
             </g>
           );
         })}
 
-        <path d={primaryArea} fill={`url(#${gradId})`} />
-        <path d={primaryLine} fill="none" stroke="var(--chart-1)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        {isSingleDay && singleDayPoint ? (
+          <rect
+            x={getX(0) - 28}
+            y={getYp(singleDayPoint.primary)}
+            width={56}
+            height={Math.max(4, padT + plotH - getYp(singleDayPoint.primary))}
+            rx={6}
+            fill="var(--chart-1)"
+            fillOpacity="0.22"
+            stroke="var(--chart-1)"
+            strokeWidth="1.5"
+          />
+        ) : (
+          <>
+            <path d={primaryArea} fill={`url(#${gradId})`} />
+            <path d={primaryLine} fill="none" stroke="var(--chart-1)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        )}
 
         {secondaryLine && (
           <path d={secondaryLine} fill="none" stroke="var(--chart-5)" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
@@ -278,6 +321,7 @@ export interface DonutSegment {
   value: number;
   formattedValue?: string;
   color?: string;
+  href?: string;
 }
 
 const DEFAULT_DONUT_COLORS = [
@@ -336,9 +380,8 @@ export function DonutChart({
               const currentOffset = offset;
               offset += dash;
               const color = seg.color ?? DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length];
-              return (
+              const arc = (
                 <circle
-                  key={seg.label}
                   cx={size / 2}
                   cy={size / 2}
                   r={radius}
@@ -348,8 +391,17 @@ export function DonutChart({
                   strokeDasharray={`${String(dash)} ${String(circumference - dash)}`}
                   strokeDashoffset={-currentOffset}
                   transform={`rotate(-90 ${String(size / 2)} ${String(size / 2)})`}
+                  className={seg.href ? 'transition-opacity duration-150 hover:opacity-80 cursor-pointer' : undefined}
                 />
               );
+              if (seg.href) {
+                return (
+                  <Link key={seg.label} href={seg.href} aria-label={`Filter orders by ${seg.label}`}>
+                    {arc}
+                  </Link>
+                );
+              }
+              return <React.Fragment key={seg.label}>{arc}</React.Fragment>;
             })}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -360,12 +412,12 @@ export function DonutChart({
         </div>
       </div>
 
-      <ul className="flex-1 w-full space-y-2 text-[13px]">
+      <ul className="flex-1 w-full space-y-1.5 text-[13px]">
         {segments.map((seg, idx) => {
           const pct = Math.round((Math.max(0, seg.value) / total) * 100);
           const color = seg.color ?? DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length];
-          return (
-            <li key={seg.label} className="flex items-center justify-between gap-2">
+          const rowContent = (
+            <>
               <span className="flex min-w-0 items-center gap-2">
                 <span
                   className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
@@ -380,6 +432,20 @@ export function DonutChart({
                   ({pct}%)
                 </span>
               </span>
+            </>
+          );
+          return (
+            <li key={seg.label}>
+              {seg.href ? (
+                <Link
+                  href={seg.href}
+                  className="flex items-center justify-between gap-2 rounded-[6px] px-2 py-1 transition-colors hover:bg-[var(--color-surface-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
+                >
+                  {rowContent}
+                </Link>
+              ) : (
+                <div className="flex items-center justify-between gap-2 px-2 py-1">{rowContent}</div>
+              )}
             </li>
           );
         })}

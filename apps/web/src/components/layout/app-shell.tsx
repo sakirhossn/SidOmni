@@ -102,7 +102,13 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({
+    Catalogue: true,
+    Inventory: true,
+    Operations: true,
+    Finance: true,
+    Administration: true,
+  });
   const [prefsLoaded, setPrefsLoaded] = useState(false);
 
   useEffect(() => {
@@ -247,7 +253,7 @@ export function AppShell({
   );
 
   const renderNavLinks = (onNavigate?: () => void) => (
-    <nav aria-label="Main navigation" className="flex flex-col gap-2 px-2 py-3">
+    <nav aria-label="Main navigation" className="flex flex-col gap-1.5 px-2 py-2.5">
       {NAV_GROUPS.map((groupName) => {
         const items = NAV_ITEMS.filter((i) => i.group === groupName);
         const isGroupCollapsed = !collapsed && groupName !== 'Workspace' && Boolean(collapsedGroups[groupName]);
@@ -258,7 +264,7 @@ export function AppShell({
                 type="button"
                 onClick={() => toggleGroup(groupName)}
                 aria-expanded={!isGroupCollapsed}
-                className="flex w-full items-center justify-between rounded-[6px] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-sidebar-muted)] hover:bg-white/5 hover:text-[var(--color-sidebar-foreground)] cursor-pointer"
+                className="flex w-full items-center justify-between rounded-[6px] px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-sidebar-muted)] hover:bg-white/5 hover:text-[var(--color-sidebar-foreground)] cursor-pointer"
               >
                 <span>{groupName}</span>
                 {isGroupCollapsed ? (
@@ -277,7 +283,7 @@ export function AppShell({
                   onClick={onNavigate}
                   title={collapsed ? label : undefined}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex min-h-[44px] sm:min-h-[36px] items-center gap-3 rounded-[8px] px-3 text-[14px] font-medium transition-colors duration-150 ${
+                  className={`flex min-h-[44px] lg:min-h-[34px] items-center gap-3 rounded-[8px] px-3 text-[13.5px] font-medium transition-colors duration-150 ${
                     isActive
                       ? 'bg-[var(--color-sidebar-selected)] text-[var(--color-accent-soft)] shadow-[inset_2px_0_0_0_var(--color-accent-soft)]'
                       : 'text-[var(--color-sidebar-foreground)] hover:bg-white/10'

@@ -252,12 +252,25 @@ function OverviewContent() {
     label: formatStatusLabel(ch.channelCode),
     value: Math.max(0, Math.round(Number(ch.salesPaise) / 100)),
     formattedValue: formatInrFromPaise(ch.salesPaise),
+    href: buildDrilldownHref('/orders', {
+      from: fromDate,
+      to: toDate,
+      channelCode: ch.channelCode,
+      locationId: locationFilter,
+    }),
   }));
 
   const statusSegments = statusEntries.map(([st, cnt]) => ({
     label: formatStatusLabel(st),
     value: cnt,
     formattedValue: String(cnt),
+    href: buildDrilldownHref('/orders', {
+      from: fromDate,
+      to: toDate,
+      channelCode: channelFilter,
+      locationId: locationFilter,
+      status: st,
+    }),
   }));
 
   const unhealthyChannels = channels.filter((c) => c.status === 'ERROR' || c.status === 'AUTH_REQUIRED');
@@ -300,6 +313,11 @@ function OverviewContent() {
 
       {/* Global Context Filters */}
       <Card className="p-4">
+        {loading && (
+          <div role="status" className="mb-3 flex items-center justify-between rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-1.5 text-[12px] text-[var(--color-muted-foreground)]">
+            <span>Updating metrics for selected filters...</span>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div>
             <label htmlFor="ov-from" className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">
@@ -367,7 +385,12 @@ function OverviewContent() {
 
       {/* Primary KPI Strip */}
       {canFinance && financeOv && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div
+          aria-busy={loading}
+          className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 transition-opacity duration-150 ${
+            loading ? 'opacity-60' : 'opacity-100'
+          }`}
+        >
           <KpiCard
             label="Gross Sales (Incl. GST)"
             value={formatInrFromPaise(financeOv.summary.grossSalesPaise)}
@@ -408,7 +431,7 @@ function OverviewContent() {
             value={formatInrFromPaise(analytics?.summary.inventoryValuationPaise)}
             icon={Boxes}
             tone="info"
-            subtext={locationFilter ? 'Selected location' : 'Org-wide weighted avg'}
+            subtext={locationFilter ? 'Selected location' : 'Organization-wide weighted avg'}
             href={buildDrilldownHref('/inventory', { locationId: locationFilter })}
             actionLabel="Open Inventory"
           />
@@ -425,7 +448,10 @@ function OverviewContent() {
       )}
 
       {/* Interactive Analytics Row */}
-      <div className="grid gap-6 xl:grid-cols-12">
+      <div
+        aria-busy={loading}
+        className={`grid gap-6 xl:grid-cols-12 transition-opacity duration-150 ${loading ? 'opacity-60' : 'opacity-100'}`}
+      >
         <Card className="min-w-0 xl:col-span-7">
           <CardHeader
             title="Revenue & Order Trend"
@@ -454,7 +480,7 @@ function OverviewContent() {
         <Card className="min-w-0 xl:col-span-5">
           <CardHeader
             title="Marketplace & Channel Distribution"
-            description="Taxable sales share by channel"
+            description="Taxable sales share by channel (click segment or legend to filter Orders)"
             action={
               <Link
                 href={buildDrilldownHref('/analytics', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}
@@ -474,11 +500,14 @@ function OverviewContent() {
       </div>
 
       {/* Order Status, Returns/RTO, Inventory & Queues */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div
+        aria-busy={loading}
+        className={`grid gap-6 lg:grid-cols-3 transition-opacity duration-150 ${loading ? 'opacity-60' : 'opacity-100'}`}
+      >
         <Card className="min-w-0">
           <CardHeader
             title="Order Status Breakdown"
-            description="Distribution across lifecycle states"
+            description="Distribution across lifecycle states (click to drill down)"
             action={
               canOrders ? (
                 <Link
@@ -659,7 +688,7 @@ function OverviewContent() {
         <Card className="min-w-0">
           <CardHeader
             title="Marketplace & Channel Health"
-            description="Live account connectivity & sync status"
+            description="Organization-wide account connectivity & sync status"
             action={
               canChannels ? (
                 <Link

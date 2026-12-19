@@ -51,7 +51,7 @@ export function KpiCard({
           <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] ${iconTone}`}>
             <Icon className="h-4 w-4" aria-hidden={true} />
           </span>
-          <span className="truncate text-[13px] font-medium text-[var(--color-muted-foreground)]">
+          <span className="text-[13px] font-medium leading-snug text-[var(--color-muted-foreground)]">
             {label}
           </span>
         </div>
@@ -80,7 +80,7 @@ export function KpiCard({
             <span>{delta.text}</span>
           </span>
         ) : (
-          <span className="truncate text-[var(--color-muted-foreground)]">{subtext ?? ''}</span>
+          <span className="leading-snug text-[var(--color-muted-foreground)]">{subtext ?? ''}</span>
         )}
         {href && (
           <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-[var(--color-primary)]">

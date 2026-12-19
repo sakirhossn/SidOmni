@@ -39,6 +39,7 @@ interface ChannelAccount {
     | 'PAUSED'
     | 'REVOKED';
   capabilitiesJson: Record<string, boolean>;
+  hasCredentials?: boolean;
   credentialKeyVersion: string;
   credentialRevision?: number;
   lastVerifiedAt: string | null;
@@ -609,7 +610,7 @@ export default function ChannelsPage() {
                             <span>Push Inventory</span>
                           </Button>
                         )}
-                        {canEditCredentials && !isFileBased && (
+                        {canEditCredentials && !isFileBased && acct.hasCredentials && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -628,7 +629,7 @@ export default function ChannelsPage() {
                             <span>Rotate Key</span>
                           </Button>
                         )}
-                        {canEditCredentials && !isFileBased && (
+                        {canEditCredentials && !isFileBased && acct.hasCredentials && (
                           <Button
                             size="sm"
                             variant="destructive"
@@ -1074,7 +1075,7 @@ export default function ChannelsPage() {
               />
             </div>
             <div className="flex flex-wrap gap-2">
-              <Link href="/finance?channelCode=MEESHO">
+              <Link href="/finance?tab=settlements&channelCode=MEESHO">
                 <Button size="sm" variant="outline">
                   Settlement Reconciliation →
                 </Button>

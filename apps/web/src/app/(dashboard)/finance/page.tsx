@@ -204,7 +204,22 @@ function FinanceContent() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   // Settlement import & preview form
-  const [platform, setPlatform] = useState<'AMAZON' | 'FLIPKART' | 'MEESHO'>('AMAZON');
+  const requestedSettlementPlatform = (searchParams.get('platform') ?? filters.channelCode).toUpperCase();
+  const initialSettlementPlatform: 'AMAZON' | 'FLIPKART' | 'MEESHO' =
+    requestedSettlementPlatform === 'FLIPKART' || requestedSettlementPlatform === 'MEESHO'
+      ? requestedSettlementPlatform
+      : 'AMAZON';
+  const [platform, setPlatform] = useState<'AMAZON' | 'FLIPKART' | 'MEESHO'>(initialSettlementPlatform);
+
+  useEffect(() => {
+    if (
+      requestedSettlementPlatform === 'AMAZON' ||
+      requestedSettlementPlatform === 'FLIPKART' ||
+      requestedSettlementPlatform === 'MEESHO'
+    ) {
+      setPlatform(requestedSettlementPlatform);
+    }
+  }, [requestedSettlementPlatform]);
   const [channelAccountId, setChannelAccountId] = useState('');
   const [settlementLocationId, setSettlementLocationId] = useState('');
   const [settlementRef, setSettlementRef] = useState('');

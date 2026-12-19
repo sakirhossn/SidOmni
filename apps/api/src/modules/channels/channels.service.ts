@@ -361,7 +361,7 @@ export class ChannelsService {
               ],
             };
 
-      return tx.channelAccount.findMany({
+      const accounts = await tx.channelAccount.findMany({
         where: { organizationId: auth.organizationId, ...locFilter },
         orderBy: [{ platform: 'asc' }, { createdAt: 'desc' }],
         select: {
@@ -377,6 +377,7 @@ export class ChannelsService {
           sellerId: true,
           capabilitiesJson: true,
           fieldOwnershipJson: true,
+          encryptedCredentialsJson: true,
           credentialKeyVersion: true,
           credentialRevision: true,
           tokenExpiresAt: true,
@@ -392,6 +393,10 @@ export class ChannelsService {
           _count: { select: { skuMappings: true, exceptions: true, syncJobs: true } },
         },
       });
+      return accounts.map(({ encryptedCredentialsJson, ...rest }) => ({
+        ...rest,
+        hasCredentials: encryptedCredentialsJson !== null,
+      }));
     });
   }
 

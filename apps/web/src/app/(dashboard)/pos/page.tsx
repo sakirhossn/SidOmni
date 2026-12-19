@@ -588,7 +588,7 @@ export default function PosPage() {
             <Card>
               <h2 className="text-[16px] font-semibold">Current Bill ({cart.length} item(s))</h2>
 
-              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="mt-3 grid grid-cols-1 gap-2">
                 <select className={ctrlCls} aria-label="Customer" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
                   <option value="">Walk-in Customer</option>
                   {customers.map((c) => (
@@ -604,7 +604,7 @@ export default function PosPage() {
                   value={gstType}
                   onChange={(e) => setGstType(e.target.value as 'INTRA_STATE' | 'INTER_STATE')}
                 >
-                  <option value="INTRA_STATE">Intra-State (CGST+SGST)</option>
+                  <option value="INTRA_STATE">Intra-State (CGST + SGST)</option>
                   <option value="INTER_STATE">Inter-State (IGST)</option>
                 </select>
               </div>
@@ -709,12 +709,13 @@ export default function PosPage() {
 
               <div className="mt-4 space-y-2 border-t border-[var(--color-border)] pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[13px] font-medium">Payments</span>
+                  <span className="text-[13px] font-medium">Payments (Manual Recording)</span>
                   <div className="flex items-center gap-1.5">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
+                      disabled={cartTotals.total <= 0}
                       onClick={() =>
                         setPayments([{ paymentMethod: 'CASH', amountInr: (cartTotals.total / 100).toFixed(2), referenceNumber: '' }])
                       }
@@ -725,8 +726,9 @@ export default function PosPage() {
                       type="button"
                       size="sm"
                       variant="outline"
+                      disabled={cartTotals.total <= 0}
                       onClick={() =>
-                        setPayments([{ paymentMethod: 'UPI', amountInr: (cartTotals.total / 100).toFixed(2), referenceNumber: 'UPI' }])
+                        setPayments([{ paymentMethod: 'UPI', amountInr: (cartTotals.total / 100).toFixed(2), referenceNumber: '' }])
                       }
                     >
                       Exact UPI
@@ -741,6 +743,9 @@ export default function PosPage() {
                     </Button>
                   </div>
                 </div>
+                <p className="text-[11px] text-[var(--color-muted-foreground)]">
+                  Manual payment recording only (not gateway-verified). Confirm cash, UPI UTR, or card slip on your terminal before completing sale.
+                </p>
                 {payments.map((p, idx) => (
                   <div key={idx} className="grid grid-cols-3 gap-2">
                     <select
@@ -754,8 +759,8 @@ export default function PosPage() {
                       }
                     >
                       <option value="CASH">Cash</option>
-                      <option value="UPI">UPI</option>
-                      <option value="CARD_REF">Card Ref</option>
+                      <option value="UPI">UPI (Manual)</option>
+                      <option value="CARD_REF">Card Ref (Manual)</option>
                     </select>
                     <input
                       className={ctrlCls}
@@ -771,7 +776,7 @@ export default function PosPage() {
                     <input
                       className={ctrlCls}
                       aria-label={`Payment reference ${String(idx + 1)}`}
-                      placeholder={p.paymentMethod === 'CASH' ? 'Optional' : 'Ref # (no PAN/PIN)'}
+                      placeholder={p.paymentMethod === 'CASH' ? 'Optional note' : 'UTR / RRN (no PAN/PIN)'}
                       value={p.referenceNumber}
                       onChange={(e) =>
                         setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, referenceNumber: e.target.value } : x)))

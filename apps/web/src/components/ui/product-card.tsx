@@ -1,7 +1,7 @@
 'use client';
 
 import { Package, Plus } from 'lucide-react';
-import React from 'react';
+import React, { useState } from 'react';
 import { StatusIndicator } from './badge';
 import { formatInrFromPaise } from '@/lib/presentation';
 
@@ -29,15 +29,17 @@ export function ProductCard({
   footer?: React.ReactNode;
 }) {
   const outOfStock = availableStock !== undefined && availableStock <= 0;
+  const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <article className="group flex flex-col justify-between overflow-hidden rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-card)] transition-colors duration-150 hover:border-[var(--color-primary)]/50">
       <div>
         <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
-          {imageUrl ? (
+          {imageUrl && !imgFailed ? (
             <img
               src={imageUrl}
               alt={name}
+              onError={() => setImgFailed(true)}
               className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
             />
           ) : (
