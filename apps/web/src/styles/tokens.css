@@ -45,13 +45,13 @@
   --shadow-elevated: 0 8px 24px rgba(21, 25, 24, 0.08);
   --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
 
-  /* Chart Palette — Graphite & Neo Mint */
+  /* Chart Palette — Graphite & Neo Mint with Distinguishable Series */
   --chart-1: #047857;
-  --chart-2: #10b981;
-  --chart-3: #34d399;
-  --chart-4: #6ee7b7;
+  --chart-2: #0369a1;
+  --chart-3: #b45309;
+  --chart-4: #7c3aed;
   --chart-5: #475569;
-  --chart-6: #0369a1;
+  --chart-6: #0f766e;
   --chart-grid: #e2e8e5;
 
   accent-color: var(--color-primary);
@@ -104,11 +104,11 @@ html.dark {
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-elevated: 0 12px 28px rgba(0, 0, 0, 0.45);
   --chart-1: #34d399;
-  --chart-2: #10b981;
-  --chart-3: #059669;
-  --chart-4: #a7f3d0;
+  --chart-2: #38bdf8;
+  --chart-3: #fbbf24;
+  --chart-4: #a78bfa;
   --chart-5: #94a3b8;
-  --chart-6: #7dd3fc;
+  --chart-6: #2dd4bf;
   --chart-grid: #303a34;
 
   scrollbar-color: #303a34 #0d100f;

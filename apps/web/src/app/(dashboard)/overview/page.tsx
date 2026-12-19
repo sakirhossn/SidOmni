@@ -279,7 +279,7 @@ function OverviewContent() {
     <div className="space-y-6">
       <PageHeader
         title="Executive Command Centre"
-        subtitle={`${orgName} · Real-time omnichannel sales, fulfilment queues, inventory valuation, and channel health (${currentFy})`}
+        subtitle={`Real-time omnichannel sales, fulfilment queues, inventory valuation, and channel health (${currentFy})`}
         badge={<StatusIndicator tone="info" label={orgName} />}
         actions={
           <>
@@ -473,7 +473,11 @@ function OverviewContent() {
             primaryLabel={trendMode === 'revenue' ? 'Revenue (₹)' : 'Orders'}
             secondaryLabel={trendMode === 'revenue' ? 'Orders' : 'Revenue (₹)'}
             formatPrimary={(n) => (trendMode === 'revenue' ? `₹${n.toLocaleString('en-IN')}` : String(n))}
-            formatSecondary={(n) => (trendMode === 'revenue' ? `${String(n)} orders` : `₹${n.toLocaleString('en-IN')}`)}
+            formatSecondary={(n) =>
+              trendMode === 'revenue'
+                ? `${String(n)} ${n === 1 ? 'order' : 'orders'}`
+                : `₹${n.toLocaleString('en-IN')}`
+            }
           />
         </Card>
 
@@ -619,7 +623,10 @@ function OverviewContent() {
                   <li>
                     <Link href="/orders/returns" className="inline-flex items-center gap-1 underline">
                       <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      {analytics?.summary.pendingReturnRequestsCount} pending return/refund request(s)
+                      {analytics?.summary.pendingReturnRequestsCount}{' '}
+                      {(analytics?.summary.pendingReturnRequestsCount ?? 0) === 1
+                        ? 'pending return/refund request'
+                        : 'pending return/refund requests'}
                     </Link>
                   </li>
                 )}

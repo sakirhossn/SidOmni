@@ -170,6 +170,33 @@ export class FinanceController {
     });
   }
 
+  @Get('settlements/template')
+  @RequirePermissions('finance:read')
+  async settlementTemplate(
+    @Req() req: AuthenticatedRequest,
+    @Query('platform') platform?: string,
+    @Query('format') format?: string,
+  ): Promise<unknown> {
+    const plat = (platform ?? 'AMAZON').trim().toUpperCase();
+    if (plat !== 'AMAZON' && plat !== 'FLIPKART' && plat !== 'MEESHO') {
+      throw new BadRequestException({
+        errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+        message: 'platform must be AMAZON, FLIPKART, or MEESHO',
+      });
+    }
+    const fmt = (format ?? 'csv').trim().toLowerCase();
+    if (fmt !== 'csv' && fmt !== 'xlsx') {
+      throw new BadRequestException({
+        errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+        message: 'format must be csv or xlsx',
+      });
+    }
+    return this.finance.getSettlementTemplate(getAuthContext(req), {
+      platform: plat,
+      format: fmt,
+    });
+  }
+
   @Post('settlements/preview')
   @RequirePermissions('finance:read')
   async previewSettlement(@Req() req: AuthenticatedRequest, @Body() body: unknown): Promise<unknown> {

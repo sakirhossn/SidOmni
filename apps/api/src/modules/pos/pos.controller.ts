@@ -10,7 +10,7 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import { API_ERROR_CODES } from '@sidomni/shared';
+import { API_ERROR_CODES, validatePosPaymentLine } from '@sidomni/shared';
 import { z } from 'zod';
 import { getAuthContext, type AuthenticatedRequest } from '../../security/auth.guard';
 import { parseOptionalUuid } from '../../common/validation';
@@ -125,6 +125,17 @@ export class PosController {
     const parsed = checkoutSchema.safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: parsed.error.issues[0]?.message ?? 'Invalid checkout payload' });
+    }
+    for (let i = 0; i < parsed.data.payments.length; i++) {
+      const p = parsed.data.payments[i];
+      if (!p) continue;
+      const paymentErr = validatePosPaymentLine(p);
+      if (paymentErr) {
+        throw new BadRequestException({
+          errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+          message: `Payment #${String(i + 1)}: ${paymentErr}`,
+        });
+      }
     }
     return this.pos.checkout(getAuthContext(req), parsed.data, req.correlationId ?? 'pos');
   }

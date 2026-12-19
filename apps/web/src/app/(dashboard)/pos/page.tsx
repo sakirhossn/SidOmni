@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { computeGstLine, hasPermission, type RoleCode } from '@sidomni/shared';
+import { computeGstLine, hasPermission, validatePosPaymentLine, type RoleCode } from '@sidomni/shared';
 import { CreditCard, History, Lock, Minus, Plus, Printer, Search, ShoppingCart, Trash2, Unlock } from 'lucide-react';
 import {
   extractCollectionArray,
@@ -746,90 +746,145 @@ export default function PosPage() {
                 <p className="text-[11px] text-[var(--color-muted-foreground)]">
                   Manual payment recording only (not gateway-verified). Confirm cash, UPI UTR, or card slip on your terminal before completing sale.
                 </p>
-                {payments.map((p, idx) => (
-                  <div key={idx} className="grid grid-cols-3 gap-2">
-                    <select
-                      className={ctrlCls}
-                      aria-label={`Payment method ${String(idx + 1)}`}
-                      value={p.paymentMethod}
-                      onChange={(e) =>
-                        setPayments((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, paymentMethod: e.target.value as 'CASH' | 'UPI' | 'CARD_REF' } : x)),
-                        )
-                      }
-                    >
-                      <option value="CASH">Cash</option>
-                      <option value="UPI">UPI (Manual)</option>
-                      <option value="CARD_REF">Card Ref (Manual)</option>
-                    </select>
-                    <input
-                      className={ctrlCls}
-                      aria-label={`Payment amount ${String(idx + 1)}`}
-                      type="number"
-                      step="0.01"
-                      min="0.01"
-                      value={p.amountInr}
-                      onChange={(e) =>
-                        setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, amountInr: e.target.value } : x)))
-                      }
-                    />
-                    <input
-                      className={ctrlCls}
-                      aria-label={`Payment reference ${String(idx + 1)}`}
-                      placeholder={p.paymentMethod === 'CASH' ? 'Optional note' : 'UTR / RRN (no PAN/PIN)'}
-                      value={p.referenceNumber}
-                      onChange={(e) =>
-                        setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, referenceNumber: e.target.value } : x)))
-                      }
-                    />
-                  </div>
-                ))}
+                {payments.map((p, idx) => {
+                  const amountPaise = Math.round(Number(p.amountInr || '0') * 100);
+                  const lineError =
+                    cartTotals.total > 0
+                      ? validatePosPaymentLine({
+                          paymentMethod: p.paymentMethod,
+                          amountPaise: Number.isFinite(amountPaise) ? amountPaise : 0,
+                          referenceNumber: p.referenceNumber,
+                        })
+                      : null;
+                  return (
+                    <div key={idx} className="space-y-1">
+                      <div className="grid grid-cols-3 gap-2">
+                        <select
+                          className={ctrlCls}
+                          aria-label={`Payment method ${String(idx + 1)}`}
+                          value={p.paymentMethod}
+                          onChange={(e) =>
+                            setPayments((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, paymentMethod: e.target.value as 'CASH' | 'UPI' | 'CARD_REF' } : x)),
+                            )
+                          }
+                        >
+                          <option value="CASH">Cash</option>
+                          <option value="UPI">UPI (Manual)</option>
+                          <option value="CARD_REF">Card Ref (Manual)</option>
+                        </select>
+                        <input
+                          className={ctrlCls}
+                          aria-label={`Payment amount ${String(idx + 1)}`}
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          value={p.amountInr}
+                          onChange={(e) =>
+                            setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, amountInr: e.target.value } : x)))
+                          }
+                        />
+                        <input
+                          className={ctrlCls}
+                          aria-label={`Payment reference ${String(idx + 1)}`}
+                          placeholder={p.paymentMethod === 'CASH' ? 'Optional note' : 'UTR / RRN (required)'}
+                          value={p.referenceNumber}
+                          onChange={(e) =>
+                            setPayments((prev) => prev.map((x, i) => (i === idx ? { ...x, referenceNumber: e.target.value } : x)))
+                          }
+                        />
+                      </div>
+                      {lineError && (
+                        <p role="alert" className="text-[11px] font-medium text-[var(--color-error)]">
+                          {lineError}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+                {(() => {
+                  const totalPaidPaise = payments.reduce((acc, p) => {
+                    const paise = Math.round(Number(p.amountInr || '0') * 100);
+                    return acc + (Number.isFinite(paise) ? paise : 0);
+                  }, 0);
+                  if (cartTotals.total > 0 && totalPaidPaise !== cartTotals.total) {
+                    const diffPaise = cartTotals.total - totalPaidPaise;
+                    return (
+                      <p role="alert" className="text-[12px] font-medium text-[var(--color-error)]">
+                        {diffPaise > 0
+                          ? `Remaining balance due: ${formatInr(diffPaise)}`
+                          : `Overpaid by ${formatInr(Math.abs(diffPaise))} — payment total must match Grand Total`}
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
-              <Button
-                className="mt-4 min-h-[44px] w-full"
-                disabled={cart.length === 0 || busyKey !== null}
-                onClick={() =>
-                  void runAction(
-                    'pos-checkout',
-                    async () => {
-                      const storageKey = `sidomni_pos_pending_${activeSession.id}`;
-                      if (typeof window !== 'undefined') {
-                        window.sessionStorage.setItem(storageKey, checkoutKey);
-                      }
-                      const res = await apiFetch<PosCheckoutResponse>('/pos/checkout', {
-                        method: 'POST',
-                        body: JSON.stringify({
-                          sessionId: activeSession.id,
-                          customerId: customerId || undefined,
-                          gstType,
-                          idempotencyKey: checkoutKey,
-                          items: cart.map((c) => ({
-                            variantId: c.variantId,
-                            quantity: c.quantity,
-                            discountPaise: c.discountPaise,
-                          })),
-                          payments: payments.map((p) => ({
-                            paymentMethod: p.paymentMethod,
-                            amountPaise: Math.round(Number(p.amountInr) * 100),
-                            referenceNumber: p.referenceNumber || undefined,
-                          })),
-                        }),
-                      });
-                      if (typeof window !== 'undefined') {
-                        window.sessionStorage.removeItem(storageKey);
-                      }
-                      setLastReceipt(res);
-                      setCart([]);
-                      setPayments([{ paymentMethod: 'CASH', amountInr: '0.00', referenceNumber: '' }]);
-                      setCheckoutKey(`pos-${crypto.randomUUID()}`);
-                    },
-                    'Sale completed and GST receipt issued.',
-                  )
-                }
-              >
-                Complete Sale &amp; Issue Receipt
-              </Button>
+              {(() => {
+                const totalPaidPaise = payments.reduce((acc, p) => {
+                  const paise = Math.round(Number(p.amountInr || '0') * 100);
+                  return acc + (Number.isFinite(paise) ? paise : 0);
+                }, 0);
+                const paymentsValid =
+                  cart.length > 0 &&
+                  totalPaidPaise === cartTotals.total &&
+                  payments.every(
+                    (p) =>
+                      validatePosPaymentLine({
+                        paymentMethod: p.paymentMethod,
+                        amountPaise: Math.round(Number(p.amountInr || '0') * 100),
+                        referenceNumber: p.referenceNumber,
+                      }) === null,
+                  );
+
+                return (
+                  <Button
+                    className="mt-4 min-h-[44px] w-full"
+                    disabled={!paymentsValid || busyKey !== null}
+                    onClick={() =>
+                      void runAction(
+                        'pos-checkout',
+                        async () => {
+                          const storageKey = `sidomni_pos_pending_${activeSession.id}`;
+                          if (typeof window !== 'undefined') {
+                            window.sessionStorage.setItem(storageKey, checkoutKey);
+                          }
+                          const res = await apiFetch<PosCheckoutResponse>('/pos/checkout', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              sessionId: activeSession.id,
+                              customerId: customerId || undefined,
+                              gstType,
+                              idempotencyKey: checkoutKey,
+                              items: cart.map((c) => ({
+                                variantId: c.variantId,
+                                quantity: c.quantity,
+                                discountPaise: c.discountPaise,
+                              })),
+                              payments: payments.map((p) => ({
+                                paymentMethod: p.paymentMethod,
+                                amountPaise: Math.round(Number(p.amountInr) * 100),
+                                referenceNumber: p.referenceNumber.trim() || undefined,
+                              })),
+                            }),
+                          });
+                          if (typeof window !== 'undefined') {
+                            window.sessionStorage.removeItem(storageKey);
+                          }
+                          setLastReceipt(res);
+                          setCart([]);
+                          setPayments([{ paymentMethod: 'CASH', amountInr: '0.00', referenceNumber: '' }]);
+                          setCheckoutKey(`pos-${crypto.randomUUID()}`);
+                        },
+                        'Sale completed and GST receipt issued.',
+                      )
+                    }
+                  >
+                    Complete Sale &amp; Issue Receipt
+                  </Button>
+                );
+              })()}
             </Card>
 
             {lastReceipt && (

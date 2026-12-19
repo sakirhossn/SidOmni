@@ -7,6 +7,8 @@ import {
   redactSensitiveData,
   requiresMfa,
   requiresRecentAuth,
+  validatePosPaymentLine,
+  validatePosPaymentsTotal,
 } from '../index';
 
 describe('SidOmni shared business config & formatting', () => {
@@ -76,5 +78,41 @@ describe('Sensitive data redaction', () => {
     expect(redacted.nested.accessToken).toBe('[REDACTED]');
     expect(redacted.nested.csrfSecret).toBe('[REDACTED]');
     expect(redacted.nested.safeField).toBe('ok');
+  });
+});
+
+describe('POS payment reference & split-payment validation (Phase 10.5.3)', () => {
+  it('allows CASH without a reference number and rejects zero/negative amounts', () => {
+    expect(validatePosPaymentLine({ paymentMethod: 'CASH', amountPaise: 5000, referenceNumber: '' })).toBeNull();
+    expect(validatePosPaymentLine({ paymentMethod: 'CASH', amountPaise: 0, referenceNumber: '' })).toMatch(/greater than/i);
+  });
+
+  it('rejects empty or generic placeholder references for manual UPI and Card Ref', () => {
+    expect(validatePosPaymentLine({ paymentMethod: 'UPI', amountPaise: 5000, referenceNumber: '' })).toMatch(/required/i);
+    expect(validatePosPaymentLine({ paymentMethod: 'UPI', amountPaise: 5000, referenceNumber: 'UPI' })).toMatch(/generic placeholder/i);
+    expect(validatePosPaymentLine({ paymentMethod: 'CARD_REF', amountPaise: 5000, referenceNumber: 'TEST' })).toMatch(/generic placeholder/i);
+    expect(validatePosPaymentLine({ paymentMethod: 'UPI', amountPaise: 5000, referenceNumber: '123' })).toMatch(/4–64/);
+  });
+
+  it('accepts valid UTR/RRN references and validates split-payment totals', () => {
+    expect(
+      validatePosPaymentsTotal(
+        [
+          { paymentMethod: 'CASH', amountPaise: 4000, referenceNumber: '' },
+          { paymentMethod: 'UPI', amountPaise: 6000, referenceNumber: 'UTR4291009988' },
+        ],
+        10000,
+      ),
+    ).toBeNull();
+
+    expect(
+      validatePosPaymentsTotal(
+        [
+          { paymentMethod: 'CASH', amountPaise: 4000, referenceNumber: '' },
+          { paymentMethod: 'UPI', amountPaise: 5000, referenceNumber: 'UTR4291009988' },
+        ],
+        10000,
+      ),
+    ).toMatch(/must equal payable total/i);
   });
 });

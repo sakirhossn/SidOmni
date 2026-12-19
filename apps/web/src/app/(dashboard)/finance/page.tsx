@@ -498,10 +498,10 @@ function FinanceContent() {
               <div className="mb-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-2 text-[12px] text-[var(--color-muted-foreground)]">
                 <strong className="text-[var(--color-foreground)]">{formatStatusLabel(platform)} Settlement Guidance:</strong>{' '}
                 {platform === 'AMAZON'
-                  ? 'Export your Amazon Seller Central Settlement Report (V2) or map columns to external_order_id, gross_sales_inr, commission_inr, shipping_fee_inr, collection_fee_inr, tcs_inr, tds_inr.'
+                  ? 'Original Marketplace Export: Amazon Seller Central Settlement Report (V2). Normalize or map your export into SidOmni’s required columns (external_order_id as Amazon Order ID, gross_sales_inr, commission_inr, shipping_fee_inr, collection_fee_inr, tcs_inr, tds_inr) using the Amazon template below.'
                   : platform === 'FLIPKART'
-                    ? 'Export your Flipkart Seller Hub Settlement Sheet (CSV/XLSX) and ensure Order ID, Sale Amount, Marketplace Fee, Shipping Fee, TCS, and TDS columns are mapped.'
-                    : 'Export your Meesho Supplier Panel Payment / Settlement CSV or XLSX with Sub Order No as external_order_id, final settlement amount, and deduction columns.'}
+                    ? 'Original Marketplace Export: Flipkart Seller Hub Settlement Sheet. Normalize or map your export into SidOmni’s required columns (external_order_id as Flipkart Order ID e.g. OD..., gross_sales_inr, commission_inr, shipping_fee_inr, collection_fee_inr, tcs_inr, tds_inr) using the Flipkart template below.'
+                    : 'Original Marketplace Export: Meesho Supplier Panel Payment / Settlement Sheet. Normalize or map your export into SidOmni’s required columns (external_order_id as Sub Order No e.g. MSH-SUB-..., gross_sales_inr, shipping_fee_inr, tcs_inr, tds_inr) using the Meesho template below. Note: unverified raw portal exports must be mapped to these normalized columns before preview.'}
               </div>
               <form
                 className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
@@ -613,13 +613,64 @@ function FinanceContent() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={`data:text/csv;charset=utf-8,${encodeURIComponent('external_order_id,transaction_id,gross_sales_inr,commission_inr,shipping_fee_inr,collection_fee_inr,ad_deduction_inr,refund_deduction_inr,tcs_inr,tds_inr,other_adjustment_inr\nAMZ-UAT-408-1001,TXN-1001,3776.85,377.69,80.00,25.00,0.00,0.00,35.97,35.97,0.00\n')}`}
-                        download="sidomni-settlement-template.csv"
-                        className="inline-flex h-9 items-center rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[12px] font-medium hover:bg-[var(--color-surface-secondary)]"
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyKey !== null}
+                        onClick={() => {
+                          setBusyKey('tpl-csv');
+                          setError(null);
+                          void apiFetch<{ fileName: string; csv?: string }>(
+                            `/finance/settlements/template?platform=${platform}&format=csv`,
+                          )
+                            .then((res) => {
+                              const blob = new Blob([res.csv ?? ''], { type: 'text/csv;charset=utf-8' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = res.fileName;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            })
+                            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'CSV template download failed'))
+                            .finally(() => setBusyKey(null));
+                        }}
                       >
-                        Sample CSV Template
-                      </a>
+                        Download {formatStatusLabel(platform)} CSV Template
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyKey !== null}
+                        onClick={() => {
+                          setBusyKey('tpl-xlsx');
+                          setError(null);
+                          void apiFetch<{ fileName: string; base64Data?: string; mimeType?: string }>(
+                            `/finance/settlements/template?platform=${platform}&format=xlsx`,
+                          )
+                            .then((res) => {
+                              if (!res.base64Data) throw new Error('Missing XLSX template');
+                              const bin = atob(res.base64Data);
+                              const bytes = new Uint8Array(bin.length);
+                              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                              const blob = new Blob([bytes], {
+                                type: res.mimeType ?? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                              });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = res.fileName;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            })
+                            .catch((err: unknown) => setError(err instanceof Error ? err.message : 'XLSX template download failed'))
+                            .finally(() => setBusyKey(null));
+                        }}
+                      >
+                        Download {formatStatusLabel(platform)} XLSX Template
+                      </Button>
                       <label className="inline-flex h-9 cursor-pointer items-center rounded-[8px] bg-[var(--color-primary)] px-3 text-[12px] font-medium text-[var(--color-primary-foreground)] hover:bg-[var(--color-primary-hover)]">
                         <span>{settlementFileName ? 'Change File' : 'Choose CSV / XLSX'}</span>
                         <input

@@ -1,6 +1,7 @@
 # SidOmni — Backup & Disaster Recovery Guide
 
-**Last Updated:** 2026-12-16  
+**Last Updated:** 2026-12-19  
+**Phase:** 10.5.3 *(Local logical drill verified; staging physical PITR & volume restore drills remain Externally gated until staging infrastructure is provisioned)*
 **Authoritative References:** [ARCHITECTURE.md](./ARCHITECTURE.md), [SECURITY.md](./SECURITY.md)
 
 ---

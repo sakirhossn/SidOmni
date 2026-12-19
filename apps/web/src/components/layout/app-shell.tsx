@@ -196,18 +196,20 @@ export function AppShell({
       .then((res) => {
         if (!active) return;
         const next: Array<{ id: string; title: string; href: string; tone: 'warning' | 'info' | 'error' }> = [];
-        if ((res.summary?.pendingReturnRequestsCount ?? 0) > 0) {
+        const pendingCount = res.summary?.pendingReturnRequestsCount ?? 0;
+        if (pendingCount > 0) {
           next.push({
             id: 'pending-returns',
-            title: `${String(res.summary?.pendingReturnRequestsCount)} pending return/refund request(s)`,
+            title: `${String(pendingCount)} pending return/refund ${pendingCount === 1 ? 'request' : 'requests'}`,
             href: '/orders/returns',
             tone: 'warning',
           });
         }
-        if ((res.notificationPreferences?.notifyLowStock ?? true) && (res.summary?.lowStockCount ?? 0) > 0) {
+        const lowStockCount = res.summary?.lowStockCount ?? 0;
+        if ((res.notificationPreferences?.notifyLowStock ?? true) && lowStockCount > 0) {
           next.push({
             id: 'low-stock',
-            title: `${String(res.summary?.lowStockCount)} SKU(s) below safety stock`,
+            title: `${String(lowStockCount)} ${lowStockCount === 1 ? 'SKU' : 'SKUs'} below safety stock`,
             href: '/inventory',
             tone: 'warning',
           });

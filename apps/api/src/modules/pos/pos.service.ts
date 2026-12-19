@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { API_ERROR_CODES, hasPermission } from '@sidomni/shared';
+import { API_ERROR_CODES, hasPermission, validatePosPaymentLine } from '@sidomni/shared';
 import {
   allocateNextInvoiceNumberInTx,
   assertAuthorizedLocation,
@@ -356,17 +356,20 @@ export class PosService {
       throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires pos:operate' });
     }
 
-    for (const p of input.payments) {
-      if ((p.paymentMethod === 'UPI' || p.paymentMethod === 'CARD_REF') && !p.referenceNumber?.trim()) {
-        throw new BadRequestException({
-          errorCode: API_ERROR_CODES.VALIDATION_ERROR,
-          message: `Payment reference number is required for ${p.paymentMethod}`,
-        });
-      }
+    for (let i = 0; i < input.payments.length; i++) {
+      const p = input.payments[i];
+      if (!p) continue;
       if (p.referenceNumber && PAN_LIKE_REGEX.test(p.referenceNumber.replace(/[\s-]/g, ''))) {
         throw new BadRequestException({
           errorCode: API_ERROR_CODES.VALIDATION_ERROR,
           message: 'Never enter raw card numbers (PAN) or sensitive banking credentials in payment references',
+        });
+      }
+      const paymentErr = validatePosPaymentLine(p);
+      if (paymentErr) {
+        throw new BadRequestException({
+          errorCode: API_ERROR_CODES.VALIDATION_ERROR,
+          message: `Payment #${String(i + 1)}: ${paymentErr}`,
         });
       }
     }

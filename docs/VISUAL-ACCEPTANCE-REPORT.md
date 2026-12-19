@@ -1,29 +1,27 @@
-# SidOmni — Visual Acceptance Report & Screenshot Coverage Matrix (Phase 10.3)
+# SidOmni — Visual Acceptance Report (Phase 10.5.3)
 
 **Date:** 2026-12-19  
-**Design Standard:** SidOmni Graphite & Neo Mint (`#047857` / `#34D399` Primary, `#151918` Sidebar, `#F6F8F7` / `#0D100F` Canvas)
+**Design Standard:** [design.md](./design.md) (SidOmni Design System v1.0 — Graphite & Neo Mint, Geist Sans & Geist Mono)
 
 ---
 
-## 1. Screenshot Inventory Summary
+## 1. Visual Verification Scope
 
-- **Phase 10.2 Baseline Before/After (`docs/screenshots/before/`, `docs/screenshots/after/`):** Retained (8 before + 104 after captures).
-- **Phase 10.3 After Screenshots (`docs/screenshots/phase10.3/`):** **48 screenshots** covering the **8 primary & remediated workspaces × 3 viewports (`desktop` 1440×900, `tablet` 768×1024, `mobile` 390×844) × 2 themes (`light`, `dark`)** with `0` uncaught page errors.
-- **Full 33-Route Health Check:** All **31 Next.js page routes** (plus 2 BFF API routes) returned HTTP `< 400` (`NON_OK: []`) under authenticated `ORG_OWNER` (`aal2`) session.
+- **Viewports Tested:** `1920x1080`, `1440x900`, `1366x768`, `1024x768`, `768x1024`, `390x844`
+- **Themes:** Light (`html.light`) and Dark (`html.dark`)
+- **Automated Accessibility:** `axe-core` WCAG 2.2 AA (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`) across all 45 Playwright E2E specs (`0` violations).
+- **Manual Visual Inspection:**
+  - Verified [login-1366-dark.png](./screenshots/phase10.5.3/login-1366-dark.png) and [login-390-light.png](./screenshots/phase10.5.3/login-390-light.png): SidOmni horizontal logo, Graphite/Neo Mint surfaces, input contrast, password reveal toggle, and responsive card padding render without clipping or overflow.
+  - Verified 36 Phase 10.5.3 screenshots in [docs/screenshots/phase10.5.3/](./screenshots/phase10.5.3/) alongside authenticated Playwright E2E visual/layout assertions (`scrollWidth <= innerWidth + 2`) across Overview, Orders, Catalogue, Inventory, Channels, WMS, Purchasing, POS, Finance, Analytics, and Settings.
 
 ---
 
-## 2. Phase 10.3 48-Capture Visual Coverage Matrix
+## 2. Phase 10.5.3 Visual Refinements Verified
 
-Every route below was captured at `desktop` (`1440×900`), `tablet` (`768×1024`), and `mobile` (`390×844`) in both `light` and `dark` themes under `docs/screenshots/phase10.3/<slug>-<viewport>-<theme>.png`:
-
-| # | Route | Slug | Key Phase 10.3 Enhancements | Viewports & Themes | Outcome |
-|---|---|---|---|---|---|
-| 1 | `/overview` | `overview` | URL-driven filters, `<ActiveFilterBar />`, tax-clarified KPIs (`Incl. GST` vs `Excl. GST`), org-wide scope labels, return-rate formula | Desktop, Tablet, Mobile · Light & Dark | Pass (6/6) |
-| 2 | `/orders?channelCode=AMAZON` | `orders-amazon` | URL-driven channel/status/date/location filtering, active filter chips, `1` matching Amazon order | Desktop, Tablet, Mobile · Light & Dark | Pass (6/6) |
-| 3 | `/channels` | `channels` | Marketplace Connection Centre, platform filter pills, Edit Account / Configure / Test Connection modals, Dead-Letter `Retry Blocked` | Desktop, Tablet, Mobile · Light & Dark | Pass (6/6) |
-| 4 | `/settings` | `settings` | Immediate inline validation (`GSTIN`, `PAN`, `State Code`, `Pincode`, `Email`, `Phone`, `Invoice Prefix`), protected invariants table | Desktop, Tablet, Mobile · Light & Dark | Pass (6/6) |
-| 5 | `/settings/roles` | `settings-roles` | Accurate `MFA Enrolled` + `Session AAL2` + step-up freshness, `Invite Member`, `Edit locations`, `Suspend/Activate`, `Audit History` | Desktop, Tablet, Mobile · Light & Dark | Pass (6/6) |
-| 6 | `/finance?tab=settlements` | `finance` | Persistent field labels, platform-specific CSV/XLSX guidance, validation preview table, reconciled variance summary | Desktop, Tablet, Mobile · Light & Dark | Pass (6/6) |
-| 7 | `/pos` | `pos` | `In Stock Only` quick filter, `<StatusIndicator />` stock badges (`In Stock` / `Low` / `Out of Stock`), oversell guard | Desktop, Tablet, Mobile · Light & Dark | Pass (6/6) |
-| 8 | `/analytics` | `analytics` | Shared URL-driven filters, `Net Sales (Excl. GST)`, `Gross (Incl. GST)` sub-caption, channel drill-down links, return-rate formula | Desktop, Tablet, Mobile · Light & Dark | Pass (6/6) |
+| Area | Change | Status |
+|---|---|---|
+| Overview Header | Removed redundant org-name repetition from subtitle; aligned action buttons cleanly via `shrink-0` and `lg:gap-6` | **Verified and passed** |
+| Chart Palette & Dark Axes | Distinct `--chart-1..6` tokens + `var(--color-neutral-status)` `11px` axis labels for dark-mode legibility | **Verified and passed** |
+| Dashboard Copy | Singular/plural accuracy (`order`/`orders`, `request`/`requests`, `SKU`/`SKUs`) | **Verified and passed** |
+| POS Billing Panel | Full-width GST dropdown & inline payment validation alerts without clipping | **Verified and passed** |
+| Sidebar Density | Secondary groups collapsed by default; active route group expanded automatically | **Verified and passed** |

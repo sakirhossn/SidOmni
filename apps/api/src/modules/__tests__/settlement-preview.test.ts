@@ -80,4 +80,23 @@ describe('FinanceService settlement preview binding (Phase 10.2.1)', () => {
       ),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('generates platform-specific CSV and XLSX settlement templates for AMAZON, FLIPKART, and MEESHO', async () => {
+    const prisma = {} as unknown as ConstructorParameters<typeof FinanceService>[0];
+    const svc = new FinanceService(prisma);
+
+    const meeshoCsv = await svc.getSettlementTemplate(makeFinanceAuth(), { platform: 'MEESHO', format: 'csv' });
+    expect(meeshoCsv.fileName).toBe('sidomni-meesho-settlement-template.csv');
+    expect(meeshoCsv.csv).toContain('MSH-SUB-9001001');
+    expect(meeshoCsv.csv).not.toContain('AMZ-');
+
+    const flipkartCsv = await svc.getSettlementTemplate(makeFinanceAuth(), { platform: 'FLIPKART', format: 'csv' });
+    expect(flipkartCsv.fileName).toBe('sidomni-flipkart-settlement-template.csv');
+    expect(flipkartCsv.csv).toContain('OD42910000123456');
+
+    const amazonXlsx = await svc.getSettlementTemplate(makeFinanceAuth(), { platform: 'AMAZON', format: 'xlsx' });
+    expect(amazonXlsx.fileName).toBe('sidomni-amazon-settlement-template.xlsx');
+    expect(typeof amazonXlsx.base64Data).toBe('string');
+    expect(Buffer.from(amazonXlsx.base64Data ?? '', 'base64').subarray(0, 2).toString('utf8')).toBe('PK');
+  });
 });

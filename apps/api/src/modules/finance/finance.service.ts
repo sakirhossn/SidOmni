@@ -590,6 +590,113 @@ export class FinanceService {
     };
   }
 
+  async getSettlementTemplate(
+    auth: AuthContext,
+    input: { platform: 'AMAZON' | 'FLIPKART' | 'MEESHO'; format: 'csv' | 'xlsx' },
+  ): Promise<{
+    platform: 'AMAZON' | 'FLIPKART' | 'MEESHO';
+    format: 'csv' | 'xlsx';
+    fileName: string;
+    mimeType: string;
+    csv?: string;
+    base64Data?: string;
+  }> {
+    if (!hasPermission(auth.role, 'finance:read')) {
+      throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires finance:read' });
+    }
+
+    const headers = [
+      'external_order_id',
+      'transaction_id',
+      'sku',
+      'transaction_type',
+      'gross_sales_inr',
+      'commission_inr',
+      'shipping_fee_inr',
+      'collection_fee_inr',
+      'ad_deduction_inr',
+      'refund_deduction_inr',
+      'tcs_inr',
+      'tds_inr',
+      'other_adjustment_inr',
+    ];
+
+    const sampleRow =
+      input.platform === 'MEESHO'
+        ? [
+            'MSH-SUB-9001001',
+            'MSH-PAY-3001',
+            'SKU-MEESHO-01',
+            'ORDER',
+            '1180.00',
+            '0.00',
+            '65.00',
+            '0.00',
+            '0.00',
+            '0.00',
+            '10.00',
+            '10.00',
+            '0.00',
+          ]
+        : input.platform === 'FLIPKART'
+          ? [
+              'OD42910000123456',
+              'FK-TXN-2001',
+              'SKU-FK-01',
+              'ORDER',
+              '2360.00',
+              '236.00',
+              '75.00',
+              '25.00',
+              '0.00',
+              '0.00',
+              '20.00',
+              '20.00',
+              '0.00',
+            ]
+          : [
+              '408-1001234-5678901',
+              'AMZ-TXN-1001',
+              'SKU-AMZ-01',
+              'ORDER',
+              '3776.85',
+              '377.69',
+              '80.00',
+              '25.00',
+              '0.00',
+              '0.00',
+              '35.97',
+              '35.97',
+              '0.00',
+            ];
+
+    const slug = input.platform.toLowerCase();
+    if (input.format === 'xlsx') {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet(`${input.platform} Settlement`);
+      ws.addRow(headers);
+      ws.addRow(sampleRow.map((cell) => sanitizeSpreadsheetCell(cell)));
+      const out = await wb.xlsx.writeBuffer();
+      const base64Data = Buffer.from(out).toString('base64');
+      return {
+        platform: input.platform,
+        format: 'xlsx',
+        fileName: `sidomni-${slug}-settlement-template.xlsx`,
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        base64Data,
+      };
+    }
+
+    const csv = `${headers.join(',')}\n${sampleRow.map((c) => sanitizeSpreadsheetCell(c)).join(',')}\n`;
+    return {
+      platform: input.platform,
+      format: 'csv',
+      fileName: `sidomni-${slug}-settlement-template.csv`,
+      mimeType: 'text/csv;charset=utf-8',
+      csv,
+    };
+  }
+
   async previewSettlement(
     auth: AuthContext,
     input: {

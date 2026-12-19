@@ -209,7 +209,7 @@ export function AreaTrendChart({
                   y={y + 4}
                   textAnchor="end"
                   fontSize="11"
-                  fill="var(--color-muted-foreground)"
+                  fill="var(--color-neutral-status)"
                   className="tabular-nums"
                 >
                   {rawPrimaryLabel}
@@ -221,7 +221,7 @@ export function AreaTrendChart({
                   y={y + 4}
                   textAnchor="start"
                   fontSize="11"
-                  fill="var(--color-muted-foreground)"
+                  fill="var(--color-neutral-status)"
                   className="tabular-nums"
                 >
                   {rawSecondaryVal}
@@ -265,8 +265,8 @@ export function AreaTrendChart({
                   x={x}
                   y={height - 6}
                   textAnchor="middle"
-                  fontSize="10"
-                  fill="var(--color-muted-foreground)"
+                  fontSize="11"
+                  fill="var(--color-neutral-status)"
                 >
                   {d.label}
                 </text>

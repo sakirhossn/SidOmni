@@ -1,34 +1,22 @@
-# SidOmni — Owner User Acceptance Checklist (Phase 10.3)
+# SidOmni — Final Owner User Acceptance Checklist (Phase 10.5.3)
 
-**Organization:** `BharatCraft Retail Pvt Ltd` (`bharatcraft-uat-rc3`)  
-**Status:** Ready for Independent Owner Acceptance *(Do NOT mark approved until owner completes all checks)*
+**Status:** Ready for Final Owner Confirmation *(Do NOT mark complete without explicit owner confirmation)*
 
 ---
 
-## 1. Dashboard Drill-Down & Financial Clarity (`/overview`, `/orders`, `/analytics`, `/finance`)
-- [ ] On `/overview`, click **Amazon** in **Channel-Wise Taxable Sales (Excl. GST)**: confirm navigation to `/orders?channelCode=AMAZON`, visible `Active filters: Channel: Amazon` chip + `Reset all`, and only matching Amazon order(s) displayed.
-- [ ] Refresh `/orders?channelCode=AMAZON` and navigate Back/Forward: confirm filter state persists.
-- [ ] Confirm `/overview` distinguishes **Gross Sales (Incl. GST)**, **Taxable Sales (Excl. GST)**, **GST**, **Net Sales (Excl. GST)**, **Est. Unsettled Receivables**, **Confirmed Settlements**, and **Org-wide (not channel-filtered)** metrics (**Inventory Valuation**, **Supplier Payables**).
-- [ ] Confirm **Return Rate** shows the denominator (`return requests ÷ active orders, incl. partial`).
+## 1. Overview & Dashboard (`/overview`)
+- [ ] Confirm organization name is not duplicated in the Overview subtitle and header actions align cleanly at desktop widths.
+- [ ] Confirm clickable **Marketplace & Channel Distribution** and **Order Status Breakdown** segments/legends drill down into `/orders` with preserved filters.
+- [ ] Confirm dark-mode chart axes, distinguishable channel series colors, singular/plural wording, and single-day chart presentation.
 
-## 2. MFA Status & Organization Administration (`/settings/roles`)
-- [ ] Confirm owner row shows **MFA Enrolled** and **Session AAL2 · Step-up fresh** (matching the header `MFA Verified` badge).
-- [ ] Click **Invite Member**, inspect role & location scope options, and confirm `user:admin` + recent MFA step-up enforcement.
-- [ ] Click **Edit locations** on a member and confirm `ALL_LOCATIONS`, `ASSIGNED_LOCATIONS`, and `NO_LOCATIONS` assignment.
-- [ ] Confirm last active `ORG_OWNER` cannot be demoted or suspended (`Suspend` disabled).
-- [ ] Inspect **Audit History** tab and confirm immutable audit records.
+## 2. Retail POS Payment Integrity (`/pos`)
+- [ ] Add an item to cart and select **Exact UPI**: confirm the reference field is blank (no fabricated `'UPI'` string) and **Complete Sale & Issue Receipt** remains disabled until a valid UTR/RRN (4+ chars, non-placeholder) is entered.
+- [ ] Test split payment (Cash + UPI) and confirm server + UI reject mismatched totals and invalid references while completing valid split payments and issuing GST receipts.
 
-## 3. Organization Settings Validation (`/settings`)
-- [ ] Click **Edit Settings** and enter an invalid GSTIN, PAN, state code (`99` vs `00`), pincode, email, or phone: confirm immediate inline validation error and disabled **Save Changes** button.
-- [ ] Save valid `invoicePrefix`, `receiptFooter`, and `lowStockThresholdDefault`; refresh page and confirm persistence.
-- [ ] Confirm protected system invariants (`INR`, `ROUND_HALF_UP`, weighted-average valuation, negative stock blocked) remain read-only.
+## 3. Marketplace Lifecycle & Settlement Templates (`/channels`, `/finance?tab=settlements`)
+- [ ] On `/channels`, confirm **Rotate Key** and **Revoke** are hidden for accounts without configured credentials.
+- [ ] On `/channels` Meesho hub, click **Settlement Reconciliation →** and confirm `/finance?tab=settlements&channelCode=MEESHO` opens with **Meesho** selected.
+- [ ] Download **Amazon**, **Flipkart**, and **Meesho** CSV/XLSX settlement templates and confirm platform-specific sample order/transaction IDs (Meesho uses `MSH-SUB-9001001`, not Amazon IDs).
 
-## 4. Marketplace Connection Centre & Dead-Letter Queue (`/channels`)
-- [ ] Confirm **Marketplace Connection Centre** displays platform filters, integration mode (`API` vs `FILE_BASED`), capabilities, last sync/import, and **Edit Account** / **Configure** / **Test Connection** actions.
-- [ ] Confirm Meesho `FILE_BASED` account cannot enqueue API sync jobs and dead-lettered `FILE_BASED` / unconfigured jobs show **Retry Blocked** with recommended resolution.
-
-## 5. Settlement Protection (`/finance?tab=settlements`)
-- [ ] Confirm persistent field labels, platform-specific CSV/XLSX guidance, **Preview & Validate** line table, and HMAC `previewToken` enforcement on **Confirm & Import Settlement**.
-
-## 6. Enterprise Navigation & Responsive Themes
-- [ ] Confirm collapsible grouped sidebar navigation, `<Ctrl+K>` quick search, light/dark themes, and zero horizontal overflow across desktop, tablet, and mobile.
+## 4. Security & Navigation
+- [ ] Confirm Supabase ES256/JWKS + TOTP MFA sign-in through the Cloudflare tunnel, responsive light/dark themes, and reduced sidebar scrolling.
