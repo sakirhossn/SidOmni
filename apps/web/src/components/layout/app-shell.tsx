@@ -7,6 +7,7 @@ import {
   Bell,
   Boxes,
   Building2,
+  ChevronDown,
   ChevronRight,
   ClipboardList,
   FileSpreadsheet,
@@ -101,6 +102,20 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const activeItem = NAV_ITEMS.find(
+      (i) => pathname === i.href || (i.href !== '/overview' && pathname.startsWith(`${i.href}/`)),
+    );
+    if (activeItem) {
+      setCollapsedGroups((prev) => ({ ...prev, [activeItem.group]: false }));
+    }
+  }, [pathname]);
+
+  const toggleGroup = (groupName: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
+  };
 
   const handleSwitchOrg = async (targetOrgId: string) => {
     try {
@@ -191,17 +206,28 @@ export function AppShell({
   );
 
   const renderNavLinks = (onNavigate?: () => void) => (
-    <nav aria-label="Main navigation" className="flex flex-col gap-3 px-2 py-3">
+    <nav aria-label="Main navigation" className="flex flex-col gap-2 px-2 py-3">
       {NAV_GROUPS.map((groupName) => {
         const items = NAV_ITEMS.filter((i) => i.group === groupName);
+        const isGroupCollapsed = !collapsed && groupName !== 'Workspace' && Boolean(collapsedGroups[groupName]);
         return (
           <div key={groupName} className="flex flex-col gap-0.5">
             {!collapsed && groupName !== 'Workspace' && (
-              <p className="px-3 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-sidebar-muted)]">
-                {groupName}
-              </p>
+              <button
+                type="button"
+                onClick={() => toggleGroup(groupName)}
+                aria-expanded={!isGroupCollapsed}
+                className="flex w-full items-center justify-between rounded-[6px] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-sidebar-muted)] hover:bg-white/5 hover:text-[var(--color-sidebar-foreground)] cursor-pointer"
+              >
+                <span>{groupName}</span>
+                {isGroupCollapsed ? (
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
             )}
-            {items.map(({ href, label, Icon }) => {
+            {!isGroupCollapsed && items.map(({ href, label, Icon }) => {
               const isActive = pathname === href;
               return (
                 <Link

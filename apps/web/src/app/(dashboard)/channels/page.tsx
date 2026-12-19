@@ -1,13 +1,15 @@
 'use client';
 
-import { CheckCircle2, Download, FileSpreadsheet, Globe, KeyRound, Plus, RefreshCw, RotateCcw, ShieldAlert, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Download, Edit3, FileSpreadsheet, Globe, KeyRound, Plus, RefreshCw, RotateCcw, Settings2, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { StatusIndicator, type StatusTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Dialog } from '@/components/ui/dialog';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch } from '@/lib/api-client';
+import { formatStatusLabel } from '@/lib/presentation';
 import { hasPermission, type RoleCode } from '@sidomni/shared';
 
 type PlatformType = 'SHOPIFY' | 'WOOCOMMERCE' | 'CUSTOM_WEB' | 'AMAZON' | 'FLIPKART' | 'MEESHO';
@@ -93,7 +95,19 @@ interface SyncJob {
   failedCount?: number;
   pendingCount?: number;
   lastError: string | null;
+  deadLetteredAt?: string | null;
+  completedAt?: string | null;
   createdAt: string;
+  account?: {
+    id: string;
+    platform: PlatformType;
+    accountName: string;
+    status: string;
+    integrationMode: string;
+  };
+  retryable?: boolean;
+  failureCategory?: 'PERMANENT_CONFIG' | 'TRANSIENT' | null;
+  recommendedResolution?: string | null;
 }
 
 interface LocationOption {
@@ -187,8 +201,24 @@ export default function ChannelsPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<'info' | 'warning'>('info');
 
+  // Connection Centre filters & modals
+  const [platformFilter, setPlatformFilter] = useState<'ALL' | PlatformType>('ALL');
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [editAccount, setEditAccount] = useState<ChannelAccount | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editLocationId, setEditLocationId] = useState('');
+  const [editSellerId, setEditSellerId] = useState('');
+  const [editRegion, setEditRegion] = useState('IN');
+  const [configAccount, setConfigAccount] = useState<ChannelAccount | null>(null);
+  const [cfgToken, setCfgToken] = useState('');
+  const [cfgSecret, setCfgSecret] = useState('');
+  const [cfgExtraToken, setCfgExtraToken] = useState('');
+  const [cfgDomain, setCfgDomain] = useState('');
+  const [cfgSellerId, setCfgSellerId] = useState('');
+  const [cfgRegion, setCfgRegion] = useState<'IN' | 'EU' | 'NA' | 'FE'>('IN');
+
   // Add account form
-  const [platform, setPlatform] = useState<PlatformType>('SHOPIFY');
+  const [platform, setPlatform] = useState<PlatformType>('AMAZON');
   const [accountName, setAccountName] = useState('');
   const [defaultLocationId, setDefaultLocationId] = useState('');
   const [externalLocationId, setExternalLocationId] = useState('');
@@ -325,56 +355,167 @@ export default function ChannelsPage() {
       )}
       {error && <ErrorState message={error} />}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <h2 className="mb-3 text-[16px] font-semibold">Connected Store Accounts ({accounts.length})</h2>
-          {accounts.length === 0 ? (
+      <div className="space-y-6">
+        <Card>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[16px] font-semibold">Marketplace Connection Centre ({accounts.length})</h2>
+              <p className="text-[12px] text-[var(--color-muted-foreground)]">
+                Dedicated account lifecycle for Amazon SP-API, Flipkart Seller API, Meesho CSV/XLSX, and web stores.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {(['ALL', 'AMAZON', 'FLIPKART', 'MEESHO', 'SHOPIFY', 'WOOCOMMERCE', 'CUSTOM_WEB'] as const).map((pf) => (
+                <Button
+                  key={pf}
+                  size="sm"
+                  variant={platformFilter === pf ? 'primary' : 'outline'}
+                  onClick={() => setPlatformFilter(pf)}
+                >
+                  {pf === 'ALL' ? 'All Platforms' : formatStatusLabel(pf)}
+                </Button>
+              ))}
+              {canEditCredentials && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    if (platformFilter !== 'ALL') setPlatform(platformFilter);
+                    setConnectOpen(true);
+                  }}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Connect Account</span>
+                </Button>
+              )}
+            </div>
+          </div>
+          {accounts.filter((a) => platformFilter === 'ALL' || a.platform === platformFilter).length === 0 ? (
             <EmptyState
-              title="No channel accounts connected"
-              description="Add a Shopify, WooCommerce, or Custom Website account to begin syncing orders and inventory."
+              title="No matching channel accounts"
+              description="Connect Amazon SP-API, Flipkart Seller API, Meesho file workflows, or a web store to begin."
             />
           ) : (
-            <div className="space-y-3">
-              {accounts.map((acct) => {
-                const caps = acct.capabilitiesJson;
-                return (
-                  <div
-                    key={acct.id}
-                    className={`rounded-[10px] border p-4 ${
-                      selectedAccountId === acct.id
-                        ? 'border-[var(--color-primary)] bg-[var(--color-selected-bg)]/20'
-                        : 'border-[var(--color-border)] bg-[var(--color-surface)]'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {accounts
+                .filter((a) => platformFilter === 'ALL' || a.platform === platformFilter)
+                .map((acct) => {
+                  const caps = acct.capabilitiesJson;
+                  const isFileBased = acct.integrationMode === 'FILE_BASED' || acct.status === 'FILE_BASED';
+                  const isLiveConnected = ['CONNECTED', 'PARTIALLY_SYNCED'].includes(acct.status);
+                  const supportedCaps = [
+                    caps.fetchOrders ? 'Orders Pull' : null,
+                    caps.fetchListings ? 'Catalogue Pull' : null,
+                    caps.updateInventory ? 'Inventory Push' : null,
+                    caps.updateTracking ? 'Tracking Push' : null,
+                    isFileBased ? 'CSV / XLSX Imports' : null,
+                  ].filter((c): c is string => Boolean(c));
+
+                  return (
+                    <div
+                      key={acct.id}
+                      className={`flex flex-col justify-between rounded-[12px] border p-4 transition-colors ${
+                        selectedAccountId === acct.id
+                          ? 'border-[var(--color-primary)] bg-[var(--color-selected-bg)]/20'
+                          : 'border-[var(--color-border)] bg-[var(--color-surface)]'
+                      }`}
+                    >
                       <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Globe className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
-                          <span className="text-[15px] font-semibold">{acct.accountName}</span>
-                          <span className="rounded-[6px] bg-[var(--color-secondary-surface)] px-2 py-0.5 font-mono text-[11px]">
-                            {acct.platform}
-                          </span>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Globe className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
+                              <span className="text-[15px] font-semibold">{acct.accountName}</span>
+                              <span className="rounded-[6px] bg-[var(--color-secondary-surface)] px-2 py-0.5 font-mono text-[11px] font-medium">
+                                {formatStatusLabel(acct.platform)}
+                              </span>
+                            </div>
+                            <p className="mt-1 font-mono text-[12px] text-[var(--color-muted-foreground)]">
+                              Mode: {isFileBased ? 'FILE_BASED (Official CSV/XLSX)' : 'API'}
+                              {acct.sellerId ? ` · Seller ${acct.sellerId}` : ''}
+                              {acct.marketplaceRegion ? ` · Region ${acct.marketplaceRegion}` : ''}
+                              {acct.storeDomain ? ` · ${acct.storeDomain}` : ''}
+                            </p>
+                          </div>
                           <StatusIndicator tone={accountStatusTone(acct.status)} label={accountStatusLabel(acct.status)} />
                         </div>
-                        <p className="mt-1 font-mono text-[12px] text-[var(--color-muted-foreground)]">
-                          {acct.integrationMode === 'FILE_BASED' || acct.status === 'FILE_BASED'
-                            ? `File-based integration (CSV / Excel) · Last import: ${acct.lastSyncAt ? new Date(acct.lastSyncAt).toLocaleString('en-IN') : 'Never'}`
-                            : `${acct.storeDomain ?? 'No domain'} · Key ${acct.credentialKeyVersion} · Last sync: ${acct.lastSyncAt ? new Date(acct.lastSyncAt).toLocaleString('en-IN') : 'Never'}`}
+
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {supportedCaps.map((cap) => (
+                            <span
+                              key={cap}
+                              className="rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-2 py-0.5 text-[11px] text-[var(--color-muted-foreground)]"
+                            >
+                              {cap}
+                            </span>
+                          ))}
+                        </div>
+
+                        <p className="mt-2 text-[12px] text-[var(--color-muted-foreground)]">
+                          {isFileBased ? 'Last import:' : 'Last successful sync:'}{' '}
+                          <span className="font-mono">{acct.lastSyncAt ? new Date(acct.lastSyncAt).toLocaleString('en-IN') : 'Never'}</span>
+                          {!isFileBased && (
+                            <>
+                              {' · '}Verified:{' '}
+                              <span className="font-mono">{acct.lastVerifiedAt ? new Date(acct.lastVerifiedAt).toLocaleString('en-IN') : 'Unverified'}</span>
+                            </>
+                          )}
                         </p>
+
                         {acct.lastError && (
-                          <p className="mt-1 text-[12px] text-[var(--color-error)]">{acct.lastError}</p>
+                          <p className="mt-1.5 rounded-[6px] bg-[var(--color-error-bg)] px-2.5 py-1 text-[12px] text-[var(--color-error-text)]">
+                            {acct.lastError}
+                          </p>
                         )}
                         {acct.status === 'API_ACCESS_PENDING' && (
-                          <p className="mt-1 text-[12px] text-[var(--color-warning)]">
-                            Action required: Configure authorized {acct.platform} API credentials before testing connection or syncing.
+                          <p className="mt-1.5 text-[12px] text-[var(--color-warning)]">
+                            Action required: Configure authorized {formatStatusLabel(acct.platform)} API credentials before testing connection or syncing.
                           </p>
                         )}
                       </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => setSelectedAccountId(acct.id)}>
-                          Select
+
+                      <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3">
+                        <Button size="sm" variant={selectedAccountId === acct.id ? 'primary' : 'secondary'} onClick={() => setSelectedAccountId(acct.id)}>
+                          {selectedAccountId === acct.id ? 'Selected' : 'Select'}
                         </Button>
-                        {canEditCredentials && caps.verifyConnection && (
+                        {canEditCredentials && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditAccount(acct);
+                              setEditName(acct.accountName);
+                              setEditLocationId(acct.defaultLocationId ?? '');
+                              setEditSellerId(acct.sellerId ?? '');
+                              setEditRegion(acct.marketplaceRegion ?? 'IN');
+                            }}
+                          >
+                            <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Edit Account</span>
+                          </Button>
+                        )}
+                        {canEditCredentials && !isFileBased && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setConfigAccount(acct);
+                              setCfgToken('');
+                              setCfgSecret('');
+                              setCfgExtraToken('');
+                              setCfgDomain(acct.storeDomain ?? '');
+                              setCfgSellerId(acct.sellerId ?? '');
+                              setCfgRegion(
+                                acct.marketplaceRegion
+                                  ? (acct.marketplaceRegion as 'IN' | 'EU' | 'NA' | 'FE')
+                                  : 'IN',
+                              );
+                            }}
+                          >
+                            <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{acct.status === 'AUTH_EXPIRED' || acct.status === 'DISCONNECTED' ? 'Reconnect' : 'Configure'}</span>
+                          </Button>
+                        )}
+                        {canEditCredentials && caps.verifyConnection && !isFileBased && (
                           <Button
                             size="sm"
                             disabled={isBusy}
@@ -389,10 +530,10 @@ export default function ChannelsPage() {
                             }
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{busyKey === `verify-${acct.id}` ? 'Verifying...' : 'Verify'}</span>
+                            <span>{busyKey === `verify-${acct.id}` ? 'Testing...' : 'Test Connection'}</span>
                           </Button>
                         )}
-                        {canManageOrders && ['CONNECTED', 'PARTIALLY_SYNCED'].includes(acct.status) && caps.fetchOrders && (
+                        {canManageOrders && isLiveConnected && !isFileBased && caps.fetchOrders && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -414,7 +555,7 @@ export default function ChannelsPage() {
                             <span>Sync Orders</span>
                           </Button>
                         )}
-                        {canManageOrders && ['CONNECTED', 'PARTIALLY_SYNCED'].includes(acct.status) && caps.fetchListings && (
+                        {canManageOrders && isLiveConnected && !isFileBased && caps.fetchListings && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -435,7 +576,7 @@ export default function ChannelsPage() {
                             <span>Sync Catalogue</span>
                           </Button>
                         )}
-                        {canManageOrders && ['CONNECTED', 'PARTIALLY_SYNCED'].includes(acct.status) && caps.updateInventory && (
+                        {canManageOrders && isLiveConnected && !isFileBased && caps.updateInventory && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -456,10 +597,10 @@ export default function ChannelsPage() {
                             <span>Push Inventory</span>
                           </Button>
                         )}
-                        {canEditCredentials && acct.integrationMode !== 'FILE_BASED' && acct.status !== 'FILE_BASED' && (
+                        {canEditCredentials && !isFileBased && (
                           <Button
                             size="sm"
-                            variant="secondary"
+                            variant="ghost"
                             disabled={isBusy}
                             onClick={() =>
                               void runAction(
@@ -475,7 +616,7 @@ export default function ChannelsPage() {
                             <span>Rotate Key</span>
                           </Button>
                         )}
-                        {canEditCredentials && acct.integrationMode !== 'FILE_BASED' && acct.status !== 'FILE_BASED' && (
+                        {canEditCredentials && !isFileBased && (
                           <Button
                             size="sm"
                             variant="destructive"
@@ -496,18 +637,16 @@ export default function ChannelsPage() {
                         )}
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
           )}
         </Card>
 
-        {canEditCredentials && (
-          <Card>
-            <h2 className="mb-3 text-[16px] font-semibold">Add Channel Account</h2>
+        <Dialog open={connectOpen} onClose={() => setConnectOpen(false)} title="Connect Marketplace or Store Account">
+          <div>
             <p className="mb-3 text-[12px] text-[var(--color-muted-foreground)]">
-              Requires MFA &amp; recent authentication (&le; 10 min). API accounts remain Disconnected until live verification succeeds.
+              Requires MFA &amp; recent authentication (&le; 10 min). API accounts remain Disconnected until live Test Connection succeeds.
             </p>
             <form
               className="space-y-3"
@@ -767,8 +906,146 @@ export default function ChannelsPage() {
                 <span>{busyKey === 'create-acct' ? 'Encrypting & Saving...' : 'Save Channel Account'}</span>
               </Button>
             </form>
-          </Card>
-        )}
+          </div>
+        </Dialog>
+
+        <Dialog open={Boolean(editAccount)} onClose={() => setEditAccount(null)} title={editAccount ? `Edit Account — ${editAccount.accountName}` : 'Edit Account'}>
+          {editAccount && (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction(
+                  `edit-${editAccount.id}`,
+                  async () => {
+                    await apiFetch(`/channels/accounts/${editAccount.id}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        accountName: editName.trim(),
+                        defaultLocationId: editLocationId || null,
+                        sellerId: editSellerId.trim() || null,
+                        marketplaceRegion: editAccount.platform === 'AMAZON' ? editRegion : 'IN',
+                      }),
+                    });
+                    setEditAccount(null);
+                  },
+                  'Channel account updated.',
+                );
+              }}
+            >
+              <div>
+                <label htmlFor="edit-ch-name" className="mb-1 block text-[12px] font-medium">Account Name</label>
+                <input id="edit-ch-name" required value={editName} onChange={(e) => setEditName(e.target.value)} className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]" />
+              </div>
+              <div>
+                <label htmlFor="edit-ch-loc" className="mb-1 block text-[12px] font-medium">Default Warehouse</label>
+                <select id="edit-ch-loc" value={editLocationId} onChange={(e) => setEditLocationId(e.target.value)} className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]">
+                  <option value="">None</option>
+                  {locations.map((l) => (
+                    <option key={l.id} value={l.id}>{l.code} — {l.name}</option>
+                  ))}
+                </select>
+              </div>
+              {(editAccount.platform === 'AMAZON' || editAccount.platform === 'FLIPKART' || editAccount.platform === 'MEESHO') && (
+                <div>
+                  <label htmlFor="edit-ch-seller" className="mb-1 block text-[12px] font-medium">Seller / Supplier ID</label>
+                  <input id="edit-ch-seller" value={editSellerId} onChange={(e) => setEditSellerId(e.target.value)} className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-[13px]" />
+                </div>
+              )}
+              {editAccount.platform === 'AMAZON' && (
+                <div>
+                  <label htmlFor="edit-ch-region" className="mb-1 block text-[12px] font-medium">SP-API Region</label>
+                  <select id="edit-ch-region" value={editRegion} onChange={(e) => setEditRegion(e.target.value)} className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]">
+                    <option value="IN">India (IN)</option>
+                    <option value="EU">Europe (EU)</option>
+                    <option value="NA">North America (NA)</option>
+                    <option value="FE">Far East (FE)</option>
+                  </select>
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" onClick={() => setEditAccount(null)}>Cancel</Button>
+                <Button type="submit" disabled={isBusy}>{busyKey === `edit-${editAccount.id}` ? 'Saving...' : 'Save Changes'}</Button>
+              </div>
+            </form>
+          )}
+        </Dialog>
+
+        <Dialog open={Boolean(configAccount)} onClose={() => setConfigAccount(null)} title={configAccount ? `Configure Credentials — ${configAccount.accountName}` : 'Configure Credentials'}>
+          {configAccount && (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const credentials =
+                  configAccount.platform === 'AMAZON'
+                    ? {
+                        lwaClientId: cfgToken,
+                        lwaClientSecret: cfgSecret,
+                        lwaRefreshToken: cfgExtraToken,
+                        sellerId: cfgSellerId || undefined,
+                        spApiRegion: cfgRegion,
+                      }
+                    : configAccount.platform === 'FLIPKART'
+                      ? {
+                          flipkartAppId: cfgToken,
+                          flipkartAppSecret: cfgSecret,
+                          flipkartAccessToken: cfgExtraToken || undefined,
+                          sellerId: cfgSellerId || undefined,
+                        }
+                      : configAccount.platform === 'SHOPIFY'
+                        ? { shopDomain: cfgDomain, accessToken: cfgToken }
+                        : configAccount.platform === 'WOOCOMMERCE'
+                          ? { storeUrl: cfgDomain, consumerKey: cfgToken, consumerSecret: cfgSecret }
+                          : { baseUrl: cfgDomain, apiKey: cfgToken };
+                void runAction(
+                  `cfg-${configAccount.id}`,
+                  async () => {
+                    await apiFetch(`/channels/accounts/${configAccount.id}/credentials`, {
+                      method: 'PUT',
+                      body: JSON.stringify({ credentials }),
+                    });
+                    setConfigAccount(null);
+                  },
+                  'Encrypted credentials updated. Click Test Connection to verify.',
+                );
+              }}
+            >
+              {(configAccount.platform === 'SHOPIFY' || configAccount.platform === 'WOOCOMMERCE' || configAccount.platform === 'CUSTOM_WEB') && (
+                <div>
+                  <label htmlFor="cfg-domain" className="mb-1 block text-[12px] font-medium">Store Domain / URL</label>
+                  <input id="cfg-domain" required value={cfgDomain} onChange={(e) => setCfgDomain(e.target.value)} className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-[13px]" />
+                </div>
+              )}
+              <div>
+                <label htmlFor="cfg-token" className="mb-1 block text-[12px] font-medium">
+                  {configAccount.platform === 'AMAZON' ? 'LWA Client ID' : configAccount.platform === 'FLIPKART' ? 'Flipkart App ID' : 'Access Token / Key'}
+                </label>
+                <input id="cfg-token" required value={cfgToken} onChange={(e) => setCfgToken(e.target.value)} className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-[13px]" />
+              </div>
+              {(configAccount.platform === 'AMAZON' || configAccount.platform === 'FLIPKART' || configAccount.platform === 'WOOCOMMERCE') && (
+                <div>
+                  <label htmlFor="cfg-secret" className="mb-1 block text-[12px] font-medium">
+                    {configAccount.platform === 'AMAZON' ? 'LWA Client Secret' : configAccount.platform === 'FLIPKART' ? 'Flipkart App Secret' : 'Consumer Secret'}
+                  </label>
+                  <input id="cfg-secret" type="password" required value={cfgSecret} onChange={(e) => setCfgSecret(e.target.value)} className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-[13px]" />
+                </div>
+              )}
+              {(configAccount.platform === 'AMAZON' || configAccount.platform === 'FLIPKART') && (
+                <div>
+                  <label htmlFor="cfg-extra" className="mb-1 block text-[12px] font-medium">
+                    {configAccount.platform === 'AMAZON' ? 'LWA Refresh Token' : 'Flipkart Access Token (Optional if App OAuth)'}
+                  </label>
+                  <input id="cfg-extra" type="password" required={configAccount.platform === 'AMAZON'} value={cfgExtraToken} onChange={(e) => setCfgExtraToken(e.target.value)} className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 font-mono text-[13px]" />
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" onClick={() => setConfigAccount(null)}>Cancel</Button>
+                <Button type="submit" disabled={isBusy}>{busyKey === `cfg-${configAccount.id}` ? 'Encrypting...' : 'Save Credentials'}</Button>
+              </div>
+            </form>
+          )}
+        </Dialog>
       </div>
 
       {selectedAccount?.platform === 'MEESHO' && (
@@ -1173,67 +1450,90 @@ export default function ChannelsPage() {
         <DataTableWrapper label="Channel sync jobs">
           <thead>
             <tr>
+              <TableHeadCell>Marketplace / Account</TableHeadCell>
               <TableHeadCell>Job Type</TableHeadCell>
-              <TableHeadCell>Direction</TableHeadCell>
               <TableHeadCell>Status</TableHeadCell>
               <TableHeadCell numeric>Attempts</TableHeadCell>
-              <TableHeadCell numeric>Imp / Upd / Skip / Fail</TableHeadCell>
-              <TableHeadCell>Last Error</TableHeadCell>
+              <TableHeadCell>Failure Time</TableHeadCell>
+              <TableHeadCell>Last Error &amp; Resolution</TableHeadCell>
               <TableHeadCell>Actions</TableHeadCell>
             </tr>
           </thead>
           <tbody>
-            {syncJobs.map((j) => (
-              <tr key={j.id}>
-                <TableCell mono>{j.jobType}</TableCell>
-                <TableCell>{j.direction}</TableCell>
-                <TableCell><StatusIndicator tone={jobStatusTone(j.status)} label={j.status} /></TableCell>
-                <TableCell numeric>{j.attempts} / {j.maxAttempts}</TableCell>
-                <TableCell numeric>
-                  {j.importedCount ?? 0} / {j.updatedCount ?? 0} / {j.skippedCount ?? 0} / {j.failedCount ?? 0}
-                </TableCell>
-                <TableCell>{j.lastError ?? '—'}</TableCell>
-                <TableCell>
-                  {(j.status === 'FAILED' || j.status === 'DEAD_LETTER') && canManageOrders && (
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void runAction(
-                            `retry-${j.id}`,
-                            async () => {
-                              await apiFetch(`/channels/sync-jobs/${j.id}/retry`, { method: 'POST', body: JSON.stringify({}) });
-                            },
-                            'Dead-letter job re-queued.',
-                          )
-                        }
-                      >
-                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                        <span>Retry</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void runAction(
-                            `discard-${j.id}`,
-                            async () => {
-                              await apiFetch(`/channels/sync-jobs/${j.id}/discard`, { method: 'POST', body: JSON.stringify({}) });
-                            },
-                            'Sync job discarded.',
-                          )
-                        }
-                      >
-                        <span>Discard</span>
-                      </Button>
+            {syncJobs.map((j) => {
+              const failureTime = j.deadLetteredAt ?? j.completedAt ?? j.createdAt;
+              return (
+                <tr key={j.id}>
+                  <TableCell>
+                    <div className="font-medium">{j.account?.accountName ?? 'Channel Account'}</div>
+                    <div className="font-mono text-[11px] text-[var(--color-muted-foreground)]">
+                      {j.account ? formatStatusLabel(j.account.platform) : '—'} · {j.direction}
                     </div>
-                  )}
-                </TableCell>
-              </tr>
-            ))}
+                  </TableCell>
+                  <TableCell mono>{j.jobType}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-col gap-1">
+                      <StatusIndicator tone={jobStatusTone(j.status)} label={j.status} />
+                      {j.failureCategory && (
+                        <span className="text-[11px] text-[var(--color-muted-foreground)]">
+                          {j.failureCategory === 'PERMANENT_CONFIG' ? 'Config / Capability Blocked' : 'Transient Error'}
+                        </span>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell numeric>{j.attempts} / {j.maxAttempts}</TableCell>
+                  <TableCell>{new Date(failureTime).toLocaleString('en-IN')}</TableCell>
+                  <TableCell>
+                    <div className="max-w-xs space-y-1 text-[12px]">
+                      <div className="text-[var(--color-foreground)]">{j.lastError ?? '—'}</div>
+                      {j.recommendedResolution && (
+                        <div className="text-[11px] text-[var(--color-muted-foreground)]">{j.recommendedResolution}</div>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    {(j.status === 'FAILED' || j.status === 'DEAD_LETTER') && canManageOrders && (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={isBusy || !j.retryable}
+                          title={!j.retryable ? (j.recommendedResolution ?? 'Blocked until configuration is fixed') : 'Re-queue job'}
+                          onClick={() =>
+                            void runAction(
+                              `retry-${j.id}`,
+                              async () => {
+                                await apiFetch(`/channels/sync-jobs/${j.id}/retry`, { method: 'POST', body: JSON.stringify({}) });
+                              },
+                              'Dead-letter job re-queued.',
+                            )
+                          }
+                        >
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          <span>{j.retryable ? 'Retry' : 'Retry Blocked'}</span>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void runAction(
+                              `discard-${j.id}`,
+                              async () => {
+                                await apiFetch(`/channels/sync-jobs/${j.id}/discard`, { method: 'POST', body: JSON.stringify({}) });
+                              },
+                              'Sync job discarded.',
+                            )
+                          }
+                        >
+                          <span>Discard</span>
+                        </Button>
+                      </div>
+                    )}
+                  </TableCell>
+                </tr>
+              );
+            })}
           </tbody>
         </DataTableWrapper>
       </Card>

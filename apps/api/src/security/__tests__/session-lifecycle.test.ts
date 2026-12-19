@@ -20,6 +20,7 @@ const SESS_ID = '33333333-3333-4333-8333-333333333333';
 describe('Session lifecycle & replay protection regression tests', () => {
   it('rejects replaying a revoked session on POST /auth/session', async () => {
     const mockTx = {
+      userProfile: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       userSession: {
         findUnique: vi.fn().mockResolvedValue({
           id: SESS_ID,
@@ -72,6 +73,7 @@ describe('Session lifecycle & replay protection regression tests', () => {
       expiresAt: originalExpiry,
     });
     const mockTx = {
+      userProfile: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       userSession: {
         findUnique: vi.fn().mockResolvedValue({
           id: SESS_ID,
@@ -125,6 +127,7 @@ describe('Session lifecycle & replay protection regression tests', () => {
 
   it('binds AuthGuard MFA assurance strictly to verified JWT (downgrades stale DB aal2)', async () => {
     const mockTx = {
+      userProfile: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       userSession: {
         findUnique: vi.fn().mockResolvedValue({
           id: SESS_ID,
@@ -369,6 +372,7 @@ describe('Session lifecycle & replay protection regression tests', () => {
     const sessionFindUniqueOrThrow = vi.fn().mockResolvedValue({ expiresAt: originalExpiry });
     const mockTx = {
       stepUpChallenge: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      userProfile: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       userSession: {
         updateMany: sessionUpdateMany,
         findUniqueOrThrow: sessionFindUniqueOrThrow,
@@ -441,6 +445,7 @@ describe('Session lifecycle & replay protection regression tests', () => {
     const sessionUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const mockTx = {
       stepUpChallenge: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      userProfile: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       userSession: {
         updateMany: sessionUpdateMany,
         findUniqueOrThrow: vi.fn().mockResolvedValue({ expiresAt: sessionExpiry }),

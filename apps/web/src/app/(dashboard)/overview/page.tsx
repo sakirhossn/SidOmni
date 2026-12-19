@@ -15,7 +15,9 @@ import {
   Warehouse,
 } from 'lucide-react';
 import Link from 'next/link';
-import React, { useCallback, useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-filter-bar';
 import { StatusIndicator } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -23,6 +25,7 @@ import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states'
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch } from '@/lib/api-client';
 import { formatInrFromPaise, formatStatusLabel, getStatusTone } from '@/lib/presentation';
+import { buildDrilldownHref, buildFilterSearchParams, parseSharedFilters } from '@/lib/url-filters';
 
 interface SessionMe {
   role: RoleCode;
@@ -34,6 +37,8 @@ interface OverviewFinance {
   summary: {
     totalOrders: number;
     grossSalesPaise: string;
+    taxableSalesPaise?: string;
+    gstTaxPaise?: string;
     marketplaceSettlementReceivablesPaise: string;
     confirmedSettlementReceivablesPaise?: string;
     estimatedUnsettledOrderReceivablesPaise?: string;
@@ -95,8 +100,14 @@ interface LocationOption {
 const ctrlCls =
   'min-h-[38px] rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-foreground)]';
 
-export default function OverviewPage() {
+function OverviewContent() {
   const currentFy = getIndianFinancialYear();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const filters = useMemo(() => parseSharedFilters(searchParams), [searchParams]);
+  const { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter } = filters;
+
   const [role, setRole] = useState<RoleCode | null>(null);
   const [orgName, setOrgName] = useState<string>('SidOmni Workspace');
   const [financeOv, setFinanceOv] = useState<OverviewFinance | null>(null);
@@ -107,13 +118,17 @@ export default function OverviewPage() {
   const [wms, setWms] = useState<WmsSnapshot | null>(null);
   const [locations, setLocations] = useState<LocationOption[]>([]);
 
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [channelFilter, setChannelFilter] = useState('');
-  const [locationFilter, setLocationFilter] = useState('');
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const updateFilters = useCallback(
+    (patch: Record<string, string | undefined | null>) => {
+      const next = buildFilterSearchParams(new URLSearchParams(searchParams.toString()), patch);
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -151,6 +166,9 @@ export default function OverviewPage() {
       if (hasPermission(me.role, 'order:read')) {
         const ordQs = new URLSearchParams({ page: '1', limit: '6' });
         if (channelFilter) ordQs.set('channelCode', channelFilter);
+        if (fromDate) ordQs.set('from', fromDate);
+        if (toDate) ordQs.set('to', toDate);
+        if (locationFilter) ordQs.set('locationId', locationFilter);
         tasks.push(
           apiFetch<{ data?: OrderRow[]; summary?: Record<string, number> }>(`/orders?${ordQs.toString()}`).then((d) => {
             if (!hasPermission(me.role, 'finance:read')) {
@@ -259,19 +277,19 @@ export default function OverviewPage() {
             <label htmlFor="ov-from" className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">
               From Date
             </label>
-            <input id="ov-from" type="date" className={`${ctrlCls} w-full`} value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+            <input id="ov-from" type="date" className={`${ctrlCls} w-full`} value={fromDate} onChange={(e) => updateFilters({ from: e.target.value })} />
           </div>
           <div>
             <label htmlFor="ov-to" className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">
               To Date
             </label>
-            <input id="ov-to" type="date" className={`${ctrlCls} w-full`} value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            <input id="ov-to" type="date" className={`${ctrlCls} w-full`} value={toDate} onChange={(e) => updateFilters({ to: e.target.value })} />
           </div>
           <div>
             <label htmlFor="ov-channel" className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">
               Sales Channel
             </label>
-            <select id="ov-channel" className={`${ctrlCls} w-full`} value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)}>
+            <select id="ov-channel" className={`${ctrlCls} w-full`} value={channelFilter} onChange={(e) => updateFilters({ channelCode: e.target.value })}>
               <option value="">All Channels</option>
               <option value="AMAZON">Amazon</option>
               <option value="FLIPKART">Flipkart</option>
@@ -285,7 +303,7 @@ export default function OverviewPage() {
             <label htmlFor="ov-loc" className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-[var(--color-muted-foreground)]">
               Warehouse / Store
             </label>
-            <select id="ov-loc" className={`${ctrlCls} w-full`} value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)}>
+            <select id="ov-loc" className={`${ctrlCls} w-full`} value={locationFilter} onChange={(e) => updateFilters({ locationId: e.target.value })}>
               <option value="">All Locations</option>
               {locations.map((loc) => (
                 <option key={loc.id} value={loc.id}>
@@ -300,85 +318,97 @@ export default function OverviewPage() {
               variant="outline"
               size="sm"
               className="w-full"
-              onClick={() => {
-                setFromDate('');
-                setToDate('');
-                setChannelFilter('');
-                setLocationFilter('');
-              }}
+              onClick={() => router.replace(pathname, { scroll: false })}
             >
               Reset Filters
             </Button>
           </div>
         </div>
+        {(() => {
+          const items: ActiveFilterItem[] = [];
+          if (fromDate) items.push({ key: 'from', label: 'From', value: fromDate, onRemove: () => updateFilters({ from: '' }) });
+          if (toDate) items.push({ key: 'to', label: 'To', value: toDate, onRemove: () => updateFilters({ to: '' }) });
+          if (channelFilter) items.push({ key: 'channelCode', label: 'Channel', value: formatStatusLabel(channelFilter), onRemove: () => updateFilters({ channelCode: '' }) });
+          if (locationFilter) {
+            const loc = locations.find((l) => l.id === locationFilter);
+            items.push({ key: 'locationId', label: 'Location', value: loc ? `${loc.code} — ${loc.name}` : locationFilter.slice(0, 8), onRemove: () => updateFilters({ locationId: '' }) });
+          }
+          return <ActiveFilterBar className="mt-3" items={items} onResetAll={() => router.replace(pathname, { scroll: false })} />;
+        })()}
       </Card>
 
       {/* Primary KPI Cards */}
       {canFinance && financeOv && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <Link href="/finance" className="block rounded-[12px] transition-shadow hover:shadow-sm">
+          <Link href={buildDrilldownHref('/finance', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
             <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Gross Sales</p>
+              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Gross Sales (Incl. GST)</p>
               <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
                 {formatInrFromPaise(financeOv.summary.grossSalesPaise)}
               </p>
-              <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">
-                {financeOv.summary.totalOrders} active order(s)
+              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+                Taxable: {formatInrFromPaise(financeOv.summary.taxableSalesPaise)} · GST: {formatInrFromPaise(financeOv.summary.gstTaxPaise)}
               </p>
             </Card>
           </Link>
 
-          <Link href="/analytics" className="block rounded-[12px] transition-shadow hover:shadow-sm">
+          <Link href={buildDrilldownHref('/analytics', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
             <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Gross Profit (Ex-Tax)</p>
+              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Gross Profit (Excl. GST)</p>
               <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
                 {formatInrFromPaise(analytics?.summary.grossProfitPaise)}
               </p>
-              <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Historical COGS adjusted</p>
+              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+                Net Sales: {formatInrFromPaise(analytics?.summary.netSalesPaise)} · COGS adj.
+              </p>
             </Card>
           </Link>
 
-          <Link href="/orders" className="block rounded-[12px] transition-shadow hover:shadow-sm">
+          <Link href={buildDrilldownHref('/orders', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
             <Card className="h-full">
               <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Order Volume</p>
               <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
                 {totalStatusCount || financeOv.summary.totalOrders}
               </p>
-              <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">
-                Return rate {analytics?.summary.returnRatePct ?? 0}%
+              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+                Return rate {analytics?.summary.returnRatePct ?? 0}% (returns ÷ active orders, incl. partial)
               </p>
             </Card>
           </Link>
 
-          <Link href="/inventory" className="block rounded-[12px] transition-shadow hover:shadow-sm">
+          <Link href={buildDrilldownHref('/inventory', { locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
             <Card className="h-full">
               <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Inventory Valuation</p>
               <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
                 {formatInrFromPaise(analytics?.summary.inventoryValuationPaise)}
               </p>
-              <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Weighted average ledger</p>
+              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+                {locationFilter ? 'Location weighted avg (not channel-filtered)' : 'Org-wide weighted avg (not channel-filtered)'}
+              </p>
             </Card>
           </Link>
 
-          <Link href="/finance" className="block rounded-[12px] transition-shadow hover:shadow-sm">
+          <Link href={buildDrilldownHref('/finance', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
             <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Est. Receivables</p>
+              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Est. Unsettled Receivables</p>
               <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
                 {formatInrFromPaise(financeOv.summary.estimatedUnsettledOrderReceivablesPaise ?? financeOv.summary.marketplaceSettlementReceivablesPaise)}
               </p>
-              <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">
-                Confirmed: {formatInrFromPaise(financeOv.summary.confirmedSettlementReceivablesPaise)}
+              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+                Confirmed settlements: {formatInrFromPaise(financeOv.summary.confirmedSettlementReceivablesPaise)}
               </p>
             </Card>
           </Link>
 
-          <Link href="/purchasing" className="block rounded-[12px] transition-shadow hover:shadow-sm">
+          <Link href={buildDrilldownHref('/purchasing', { locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
             <Card className="h-full">
               <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Supplier Payables</p>
               <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
                 {formatInrFromPaise(financeOv.summary.supplierPayablesPaise)}
               </p>
-              <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Open vendor balances</p>
+              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
+                {locationFilter ? 'Location open vendor balances' : 'Org-wide open vendor balances (not channel-filtered)'}
+              </p>
             </Card>
           </Link>
         </div>
@@ -388,10 +418,10 @@ export default function OverviewPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="min-w-0">
           <CardHeader
-            title="Channel-Wise Sales Performance"
-            description="Revenue distribution by sales channel from authorized orders"
+            title="Channel-Wise Taxable Sales (Excl. GST)"
+            description="Taxable revenue before GST & returns from authorized orders — click a channel to filter Orders"
             action={
-              <Link href="/analytics" className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--color-primary)] hover:underline">
+              <Link href={buildDrilldownHref('/analytics', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--color-primary)] hover:underline">
                 Analytics <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             }
@@ -406,7 +436,7 @@ export default function OverviewPage() {
                 return (
                   <Link
                     key={ch.channelCode}
-                    href={`/orders?channelCode=${encodeURIComponent(ch.channelCode)}`}
+                    href={buildDrilldownHref('/orders', { channelCode: ch.channelCode, from: fromDate, to: toDate, locationId: locationFilter })}
                     className="block rounded-[8px] p-1.5 transition-colors hover:bg-[var(--color-surface-secondary)]"
                   >
                     <div className="flex items-center justify-between text-[13px]">
@@ -443,7 +473,7 @@ export default function OverviewPage() {
                 {statusEntries.map(([st, cnt]) => (
                   <Link
                     key={st}
-                    href={`/orders?status=${encodeURIComponent(st)}`}
+                    href={buildDrilldownHref('/orders', { status: st, channelCode: channelFilter, from: fromDate, to: toDate, locationId: locationFilter })}
                     className="flex items-center justify-between rounded-[8px] border border-[var(--color-border)] px-3 py-2 text-[12px] hover:bg-[var(--color-surface-secondary)]"
                   >
                     <span className="truncate font-medium">{formatStatusLabel(st)}</span>
@@ -498,7 +528,7 @@ export default function OverviewPage() {
             action={
               canOrders ? (
                 <Link
-                  href="/orders"
+                  href={buildDrilldownHref('/orders', { channelCode: channelFilter, from: fromDate, to: toDate, locationId: locationFilter })}
                   className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--color-primary)] hover:underline"
                 >
                   View all <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -596,5 +626,13 @@ export default function OverviewPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+export default function OverviewPage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton rows={6} />}>
+      <OverviewContent />
+    </Suspense>
   );
 }

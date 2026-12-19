@@ -1,15 +1,18 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getIndianFinancialYear, hasPermission, type RoleCode } from '@sidomni/shared';
 import { CheckCircle2, Download, Eye, FileSpreadsheet, IndianRupee, Landmark } from 'lucide-react';
-import { formatInrFromPaise as formatInr } from '@/lib/presentation';
+import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-filter-bar';
+import { formatInrFromPaise as formatInr, formatStatusLabel } from '@/lib/presentation';
 import { apiFetch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { StatusIndicator } from '@/components/ui/badge';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
+import { buildFilterSearchParams, parseSharedFilters } from '@/lib/url-filters';
 
 type FinanceTab = 'overview' | 'settlements' | 'gst';
 
@@ -31,10 +34,14 @@ interface FinanceOverviewResponse {
   summary: {
     totalOrders: number;
     grossSalesPaise: string;
+    taxableSalesPaise?: string;
+    gstTaxPaise?: string;
     posReceivedPaise: string;
     marketplaceSettledPaise: string;
     receivedPaymentsPaise: string;
     customerReceivablesPaise: string;
+    confirmedSettlementReceivablesPaise?: string;
+    estimatedUnsettledOrderReceivablesPaise?: string;
     marketplaceSettlementReceivablesPaise: string;
     supplierTotalInvoicedPaise: string;
     supplierPaidPaise: string;
@@ -157,21 +164,32 @@ function statusTone(s: string): 'success' | 'warning' | 'error' | 'neutral' {
 const ctrlCls =
   'min-h-[44px] sm:min-h-[38px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px]';
 
-export default function FinancePage() {
+const VALID_FINANCE_TABS = new Set<FinanceTab>(['overview', 'settlements', 'gst']);
+
+function FinanceContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const filters = useMemo(() => parseSharedFilters(searchParams), [searchParams]);
+  const rawTab = searchParams.get('tab') as FinanceTab | null;
+  const tab: FinanceTab = rawTab && VALID_FINANCE_TABS.has(rawTab) ? rawTab : 'overview';
+  const { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter, page } = filters;
+
   const [role, setRole] = useState<RoleCode | null>(null);
-  const [tab, setTab] = useState<FinanceTab>('overview');
   const [overview, setOverview] = useState<FinanceOverviewResponse | null>(null);
   const [settlements, setSettlements] = useState<SettlementRecord[]>([]);
   const [gstReport, setGstReport] = useState<GstReportResponse | null>(null);
   const [locations, setLocations] = useState<LocationItem[]>([]);
   const [channelAccounts, setChannelAccounts] = useState<ChannelAccountItem[]>([]);
 
-  // Shared filters
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [channelFilter, setChannelFilter] = useState('');
-  const [locationFilter, setLocationFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const updateFilters = useCallback(
+    (patch: Record<string, string | number | undefined | null>, resetPage = true) => {
+      const next = buildFilterSearchParams(new URLSearchParams(searchParams.toString()), patch, { resetPage });
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
 
   // GST filters
   const [fy, setFy] = useState<string>(() => getIndianFinancialYear());
@@ -272,39 +290,52 @@ export default function FinancePage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 sm:grid-cols-5">
-        <input type="date" aria-label="From Date (IST)" className={ctrlCls} value={fromDate} onChange={(e) => { setPage(1); setFromDate(e.target.value); }} />
-        <input type="date" aria-label="To Date (IST)" className={ctrlCls} value={toDate} onChange={(e) => { setPage(1); setToDate(e.target.value); }} />
-        <select aria-label="Channel Filter" className={ctrlCls} value={channelFilter} onChange={(e) => { setPage(1); setChannelFilter(e.target.value); }}>
-          <option value="">All Channels</option>
-          <option value="AMAZON">Amazon</option>
-          <option value="FLIPKART">Flipkart</option>
-          <option value="MEESHO">Meesho</option>
-          <option value="LOCAL_SHOP">Local Shop (POS)</option>
-          <option value="DIRECT">Direct</option>
-          <option value="WHOLESALE">Wholesale</option>
-        </select>
-        <select aria-label="Warehouse Filter" className={ctrlCls} value={locationFilter} onChange={(e) => { setPage(1); setLocationFilter(e.target.value); }}>
-          <option value="">All Authorized Locations</option>
-          {locations.map((loc) => (
-            <option key={loc.id} value={loc.id}>{loc.code} — {loc.name}</option>
-          ))}
-        </select>
-        <Button variant="secondary" onClick={() => { setFromDate(''); setToDate(''); setChannelFilter(''); setLocationFilter(''); setPage(1); }}>
-          Reset Filters
-        </Button>
+      <div className="space-y-3 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+          <input type="date" aria-label="From Date (IST)" className={ctrlCls} value={fromDate} onChange={(e) => updateFilters({ from: e.target.value })} />
+          <input type="date" aria-label="To Date (IST)" className={ctrlCls} value={toDate} onChange={(e) => updateFilters({ to: e.target.value })} />
+          <select aria-label="Channel Filter" className={ctrlCls} value={channelFilter} onChange={(e) => updateFilters({ channelCode: e.target.value })}>
+            <option value="">All Channels</option>
+            <option value="AMAZON">Amazon</option>
+            <option value="FLIPKART">Flipkart</option>
+            <option value="MEESHO">Meesho</option>
+            <option value="LOCAL_SHOP">Local Shop (POS)</option>
+            <option value="DIRECT">Direct</option>
+            <option value="WHOLESALE">Wholesale</option>
+          </select>
+          <select aria-label="Warehouse Filter" className={ctrlCls} value={locationFilter} onChange={(e) => updateFilters({ locationId: e.target.value })}>
+            <option value="">All Authorized Locations</option>
+            {locations.map((loc) => (
+              <option key={loc.id} value={loc.id}>{loc.code} — {loc.name}</option>
+            ))}
+          </select>
+          <Button variant="secondary" onClick={() => router.replace(pathname, { scroll: false })}>
+            Reset Filters
+          </Button>
+        </div>
+        {(() => {
+          const items: ActiveFilterItem[] = [];
+          if (fromDate) items.push({ key: 'from', label: 'From', value: fromDate, onRemove: () => updateFilters({ from: '' }) });
+          if (toDate) items.push({ key: 'to', label: 'To', value: toDate, onRemove: () => updateFilters({ to: '' }) });
+          if (channelFilter) items.push({ key: 'channelCode', label: 'Channel', value: formatStatusLabel(channelFilter), onRemove: () => updateFilters({ channelCode: '' }) });
+          if (locationFilter) {
+            const loc = locations.find((l) => l.id === locationFilter);
+            items.push({ key: 'locationId', label: 'Location', value: loc ? `${loc.code} — ${loc.name}` : locationFilter.slice(0, 8), onRemove: () => updateFilters({ locationId: '' }) });
+          }
+          return <ActiveFilterBar items={items} onResetAll={() => router.replace(pathname, { scroll: false })} />;
+        })()}
       </div>
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Finance sections">
-        <Button variant={tab === 'overview' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'overview'} onClick={() => setTab('overview')}>
+        <Button variant={tab === 'overview' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'overview'} onClick={() => updateFilters({ tab: 'overview' }, false)}>
           <IndianRupee className="h-4 w-4" aria-hidden="true" />
           Overview &amp; Registers
         </Button>
-        <Button variant={tab === 'settlements' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'settlements'} onClick={() => setTab('settlements')}>
+        <Button variant={tab === 'settlements' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'settlements'} onClick={() => updateFilters({ tab: 'settlements' }, false)}>
           <Landmark className="h-4 w-4" aria-hidden="true" />
           Marketplace Settlements ({settlements.length})
         </Button>
-        <Button variant={tab === 'gst' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'gst'} onClick={() => setTab('gst')}>
+        <Button variant={tab === 'gst' ? 'primary' : 'secondary'} role="tab" aria-selected={tab === 'gst'} onClick={() => updateFilters({ tab: 'gst' }, false)}>
           <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
           India GST Reporting
         </Button>
@@ -314,20 +345,29 @@ export default function FinancePage() {
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Gross Sales ({overview.summary.totalOrders})</div>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Gross Sales (Incl. GST · {overview.summary.totalOrders})</div>
               <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.grossSalesPaise)}</div>
+              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
+                Taxable: {formatInr(overview.summary.taxableSalesPaise ?? '0')} · GST: {formatInr(overview.summary.gstTaxPaise ?? '0')}
+              </div>
             </Card>
             <Card>
               <div className="text-[12px] text-[var(--color-muted-foreground)]">Customer Receivables (Direct/POS)</div>
               <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.customerReceivablesPaise)}</div>
             </Card>
             <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Marketplace Receivables</div>
-              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.marketplaceSettlementReceivablesPaise)}</div>
+              <div className="text-[12px] text-[var(--color-muted-foreground)]">Est. Unsettled Receivables</div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.estimatedUnsettledOrderReceivablesPaise ?? overview.summary.marketplaceSettlementReceivablesPaise)}</div>
+              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
+                Confirmed settlements: {formatInr(overview.summary.confirmedSettlementReceivablesPaise ?? '0')}
+              </div>
             </Card>
             <Card>
               <div className="text-[12px] text-[var(--color-muted-foreground)]">Supplier Payables</div>
               <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.supplierPayablesPaise)}</div>
+              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
+                {locationFilter ? 'Location-scoped' : 'Org-wide (not channel-filtered)'}
+              </div>
             </Card>
             <Card>
               <div className="text-[12px] text-[var(--color-muted-foreground)]">Marketplace Fees</div>
@@ -406,8 +446,16 @@ export default function FinancePage() {
               <p className="mb-4 text-[13px] text-[var(--color-muted-foreground)]">
                 Upload a marketplace settlement CSV or XLSX file, run validation preview, and verify matched orders and fees before importing.
               </p>
+              <div className="mb-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-2 text-[12px] text-[var(--color-muted-foreground)]">
+                <strong className="text-[var(--color-foreground)]">{formatStatusLabel(platform)} Settlement Guidance:</strong>{' '}
+                {platform === 'AMAZON'
+                  ? 'Export your Amazon Seller Central Settlement Report (V2) or map columns to external_order_id, gross_sales_inr, commission_inr, shipping_fee_inr, collection_fee_inr, tcs_inr, tds_inr.'
+                  : platform === 'FLIPKART'
+                    ? 'Export your Flipkart Seller Hub Settlement Sheet (CSV/XLSX) and ensure Order ID, Sale Amount, Marketplace Fee, Shipping Fee, TCS, and TDS columns are mapped.'
+                    : 'Export your Meesho Supplier Panel Payment / Settlement CSV or XLSX with Sub Order No as external_order_id, final settlement amount, and deduction columns.'}
+              </div>
               <form
-                className="grid gap-3 sm:grid-cols-6"
+                className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!preview || !preview.valid || !preview.previewToken) {
@@ -444,36 +492,66 @@ export default function FinancePage() {
                     .finally(() => setBusyKey(null));
                 }}
               >
-                <select
-                  className={ctrlCls}
-                  aria-label="Platform"
-                  value={platform}
-                  onChange={(e) => {
-                    setPlatform(e.target.value as 'AMAZON' | 'FLIPKART' | 'MEESHO');
-                    setChannelAccountId('');
-                    setPreview(null);
-                  }}
-                >
-                  <option value="AMAZON">Amazon</option>
-                  <option value="FLIPKART">Flipkart</option>
-                  <option value="MEESHO">Meesho</option>
-                </select>
-                <select className={ctrlCls} aria-label="Seller Account" value={channelAccountId} onChange={(e) => { setChannelAccountId(e.target.value); setPreview(null); }}>
-                  <option value="">All Seller Accounts</option>
-                  {platformAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>{acc.accountName}</option>
-                  ))}
-                </select>
-                <select className={ctrlCls} aria-label="Settlement Warehouse" value={settlementLocationId} onChange={(e) => { setSettlementLocationId(e.target.value); setPreview(null); }}>
-                  <option value="">All / Org-Wide</option>
-                  {locations.map((loc) => (
-                    <option key={loc.id} value={loc.id}>{loc.code}</option>
-                  ))}
-                </select>
-                <input className={ctrlCls} aria-label="Settlement Reference Number" placeholder="Settlement Reference #" value={settlementRef} onChange={(e) => { setSettlementRef(e.target.value); setPreview(null); }} required />
-                <input className={ctrlCls} type="date" aria-label="Settlement Date" value={settlementDate} onChange={(e) => { setSettlementDate(e.target.value); setPreview(null); }} required />
-                <input className={ctrlCls} type="number" step="0.01" aria-label="Actual Paid Amount (INR)" placeholder="Actual Paid ₹" value={actualPaidInr} onChange={(e) => { setActualPaidInr(e.target.value); setPreview(null); }} required />
-                <div className="sm:col-span-6 rounded-[8px] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-4">
+                <div>
+                  <label htmlFor="set-platform" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
+                    Platform <span className="text-[var(--color-error)]">*</span>
+                  </label>
+                  <select
+                    id="set-platform"
+                    className={ctrlCls}
+                    value={platform}
+                    onChange={(e) => {
+                      setPlatform(e.target.value as 'AMAZON' | 'FLIPKART' | 'MEESHO');
+                      setChannelAccountId('');
+                      setPreview(null);
+                    }}
+                  >
+                    <option value="AMAZON">Amazon</option>
+                    <option value="FLIPKART">Flipkart</option>
+                    <option value="MEESHO">Meesho</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="set-account" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
+                    Seller Account
+                  </label>
+                  <select id="set-account" className={ctrlCls} value={channelAccountId} onChange={(e) => { setChannelAccountId(e.target.value); setPreview(null); }}>
+                    <option value="">All Seller Accounts</option>
+                    {platformAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>{acc.accountName}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="set-warehouse" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
+                    Settlement Warehouse
+                  </label>
+                  <select id="set-warehouse" className={ctrlCls} value={settlementLocationId} onChange={(e) => { setSettlementLocationId(e.target.value); setPreview(null); }}>
+                    <option value="">All / Org-Wide</option>
+                    {locations.map((loc) => (
+                      <option key={loc.id} value={loc.id}>{loc.code} — {loc.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="set-ref" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
+                    Settlement Reference # <span className="text-[var(--color-error)]">*</span>
+                  </label>
+                  <input id="set-ref" className={ctrlCls} placeholder="e.g. AMZ-SET-2026-01" value={settlementRef} onChange={(e) => { setSettlementRef(e.target.value); setPreview(null); }} required />
+                </div>
+                <div>
+                  <label htmlFor="set-date" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
+                    Settlement Date <span className="text-[var(--color-error)]">*</span>
+                  </label>
+                  <input id="set-date" className={ctrlCls} type="date" value={settlementDate} onChange={(e) => { setSettlementDate(e.target.value); setPreview(null); }} required />
+                </div>
+                <div>
+                  <label htmlFor="set-paid" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
+                    Actual Bank Payout (₹) <span className="text-[var(--color-error)]">*</span>
+                  </label>
+                  <input id="set-paid" className={ctrlCls} type="number" step="0.01" placeholder="0.00" value={actualPaidInr} onChange={(e) => { setActualPaidInr(e.target.value); setPreview(null); }} required />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3 rounded-[8px] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <label htmlFor="settlement-file-input" className="block text-[13px] font-medium">
@@ -517,7 +595,7 @@ export default function FinancePage() {
                     </div>
                   </div>
                 </div>
-                <div className="sm:col-span-6 flex flex-wrap gap-2">
+                <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
                     variant="secondary"
@@ -545,30 +623,54 @@ export default function FinancePage() {
                     }}
                   >
                     <Eye className="h-4 w-4" aria-hidden="true" />
-                    Preview &amp; Validate
+                    {busyKey === 'prev-set' ? 'Validating File...' : 'Preview & Validate'}
                   </Button>
                   <Button type="submit" disabled={busyKey === 'imp-set' || !preview || !preview.valid}>
-                    Import Settlement
+                    {busyKey === 'imp-set' ? 'Importing...' : 'Confirm & Import Settlement'}
                   </Button>
                 </div>
               </form>
 
               {preview && (
-                <div className="mt-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-3 text-[13px]">
+                <div className="mt-4 space-y-3 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-4 text-[13px]">
                   <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
                     <span>
-                      Preview: {preview.summary.rowCount} rows · Matched: {preview.summary.matchedCount} · Unmatched: {preview.summary.unmatchedCount} · Ambiguous: {preview.summary.ambiguousCount}
+                      Validation Preview: {preview.summary.rowCount} row(s) · Matched: {preview.summary.matchedCount} · Unmatched: {preview.summary.unmatchedCount} · Ambiguous: {preview.summary.ambiguousCount}
                     </span>
                     <span className="font-mono tabular-nums">
-                      Expected Net {formatInr(preview.summary.netSettlementPaise)} | Variance {formatInr(preview.summary.variancePaise)}
+                      Gross {formatInr(preview.summary.grossSalesPaise)} | Expected Net {formatInr(preview.summary.netSettlementPaise)} | Variance {formatInr(preview.summary.variancePaise)}
                     </span>
                   </div>
                   {preview.warnings.length > 0 && (
-                    <ul className="mt-2 list-disc pl-5 text-[12px] text-[var(--color-muted-foreground)]">
+                    <ul className="list-disc pl-5 text-[12px] text-[var(--color-warning)]">
                       {preview.warnings.map((w, i) => (
                         <li key={i}>{w}</li>
                       ))}
                     </ul>
+                  )}
+                  {preview.lines.length > 0 && (
+                    <DataTableWrapper label="Settlement preview lines">
+                      <thead>
+                        <tr>
+                          <TableHeadCell>External Order ID</TableHeadCell>
+                          <TableHeadCell>Match Status</TableHeadCell>
+                          <TableHeadCell numeric>Net Amount</TableHeadCell>
+                          <TableHeadCell>Notes / Discrepancy</TableHeadCell>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {preview.lines.slice(0, 25).map((ln, idx) => (
+                          <tr key={`${ln.externalOrderId}-${String(idx)}`}>
+                            <TableCell mono>{ln.externalOrderId}</TableCell>
+                            <TableCell>
+                              <StatusIndicator tone={statusTone(ln.matchStatus)} label={formatStatusLabel(ln.matchStatus)} />
+                            </TableCell>
+                            <TableCell numeric mono>{formatInr(ln.netAmountPaise)}</TableCell>
+                            <TableCell>{ln.discrepancyReason ?? '—'}</TableCell>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </DataTableWrapper>
                   )}
                 </div>
               )}
@@ -879,5 +981,13 @@ export default function FinancePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function FinancePage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton rows={6} />}>
+      <FinanceContent />
+    </Suspense>
   );
 }

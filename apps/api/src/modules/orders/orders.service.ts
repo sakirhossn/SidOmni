@@ -336,6 +336,9 @@ export class OrdersService {
       status?: string;
       sourceType?: string;
       channelCode?: string;
+      from?: string;
+      to?: string;
+      locationId?: string;
     },
   ): Promise<unknown> {
     if (!hasPermission(auth.role, 'order:read')) {
@@ -343,6 +346,14 @@ export class OrdersService {
     }
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(100, Math.max(1, query.limit ?? 25));
+
+    const createdAtFilter: Prisma.DateTimeFilter = {};
+    if (query.from && /^\d{4}-\d{2}-\d{2}$/.test(query.from)) {
+      createdAtFilter.gte = new Date(`${query.from}T00:00:00.000Z`);
+    }
+    if (query.to && /^\d{4}-\d{2}-\d{2}$/.test(query.to)) {
+      createdAtFilter.lte = new Date(`${query.to}T23:59:59.999Z`);
+    }
 
     const result = await this.prisma.runInTenant(auth.organizationId, async (tx) => {
       const scope = await resolveAuthorizedLocationScope(tx, auth.organizationId, auth.userId, auth.role);
@@ -365,6 +376,12 @@ export class OrdersService {
       }
       if (query.channelCode) {
         filterAnd.push({ channelCode: query.channelCode as Prisma.EnumOrderChannelCodeFilter['equals'] });
+      }
+      if (query.locationId) {
+        filterAnd.push({ allocatedLocationId: query.locationId });
+      }
+      if (createdAtFilter.gte || createdAtFilter.lte) {
+        filterAnd.push({ createdAt: createdAtFilter });
       }
       if (query.q?.trim()) {
         const term = query.q.trim();

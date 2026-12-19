@@ -1,14 +1,17 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { hasPermission, type RoleCode } from '@sidomni/shared';
 import { AlertTriangle, Building2, FileText, PackagePlus, ShoppingBag } from 'lucide-react';
+import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-filter-bar';
 import { apiFetch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { StatusIndicator } from '@/components/ui/badge';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
+import { buildFilterSearchParams, sanitizeUuidParam } from '@/lib/url-filters';
 
 type PurchasingTab = 'orders' | 'suppliers' | 'reorder' | 'financials';
 
@@ -86,9 +89,26 @@ function formatInr(paise: string | number | bigint): string {
 const ctrlCls =
   'min-h-[44px] sm:min-h-[38px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px]';
 
-export default function PurchasingPage() {
+const VALID_PURCHASING_TABS = new Set<PurchasingTab>(['orders', 'suppliers', 'reorder', 'financials']);
+
+function PurchasingContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const rawTab = searchParams.get('tab') as PurchasingTab | null;
+  const tab: PurchasingTab = rawTab && VALID_PURCHASING_TABS.has(rawTab) ? rawTab : 'orders';
+  const urlLocationId = useMemo(() => sanitizeUuidParam(searchParams.get('locationId')), [searchParams]);
+
   const [role, setRole] = useState<RoleCode | null>(null);
-  const [tab, setTab] = useState<PurchasingTab>('orders');
+
+  const updatePurchasingParams = useCallback(
+    (patch: Record<string, string | undefined | null>) => {
+      const next = buildFilterSearchParams(new URLSearchParams(searchParams.toString()), patch);
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
   const [pos, setPos] = useState<PurchaseOrderRecord[]>([]);
   const [suggestions, setSuggestions] = useState<ReorderSuggestion[]>([]);
@@ -222,6 +242,19 @@ export default function PurchasingPage() {
       )}
       {error && <ErrorState message={error} onRetry={() => void load()} />}
 
+      {urlLocationId && (() => {
+        const loc = locations.find((l) => l.id === urlLocationId);
+        const items: ActiveFilterItem[] = [
+          {
+            key: 'locationId',
+            label: 'Location',
+            value: loc ? `${loc.code} — ${loc.name}` : urlLocationId.slice(0, 8),
+            onRemove: () => updatePurchasingParams({ locationId: '' }),
+          },
+        ];
+        return <ActiveFilterBar items={items} onResetAll={() => updatePurchasingParams({ locationId: '' })} />;
+      })()}
+
       <div className="flex flex-wrap gap-2 border-b border-[var(--color-border)] pb-3" role="tablist">
         {(
           [
@@ -236,7 +269,7 @@ export default function PurchasingPage() {
             type="button"
             variant={tab === key ? 'primary' : 'outline'}
             size="sm"
-            onClick={() => setTab(key)}
+            onClick={() => updatePurchasingParams({ tab: key })}
             role="tab"
             aria-selected={tab === key}
           >
@@ -710,5 +743,13 @@ export default function PurchasingPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function PurchasingPage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton rows={6} />}>
+      <PurchasingContent />
+    </Suspense>
   );
 }

@@ -40,7 +40,10 @@ const updateSettingsSchema = z.object({
     .transform((v) => (v === '' ? null : v))
     .nullable()
     .optional()
-    .refine((v) => v === undefined || v === null || /^[0-9]{2}$/.test(v), 'State code must be 2 digits'),
+    .refine(
+      (v) => v === undefined || v === null || /^(0[1-9]|[12][0-9]|3[0-8]|9[7-9])$/.test(v),
+      'State code must be a valid 2-digit Indian GST state code (01–38 or 97–99)',
+    ),
   pincode: z
     .string()
     .trim()
@@ -55,7 +58,17 @@ const updateSettingsSchema = z.object({
     .nullable()
     .optional()
     .refine((v) => v === undefined || v === null || z.email().safeParse(v).success, 'Invalid contact email'),
-  contactPhone: optionalTrimmed(32),
+  contactPhone: z
+    .string()
+    .trim()
+    .max(32)
+    .transform((v) => (v === '' ? null : v))
+    .nullable()
+    .optional()
+    .refine(
+      (v) => v === undefined || v === null || /^\+?[0-9\s-]{7,18}$/.test(v),
+      'Invalid telephone number (7–18 digits, optional +, spaces, or hyphens)',
+    ),
   businessTimezone: z.enum(['Asia/Kolkata', 'UTC']).optional(),
   invoicePrefix: z
     .string()

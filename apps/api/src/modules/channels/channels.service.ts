@@ -81,6 +81,190 @@ export class ChannelsService {
     throw err;
   }
 
+  private evaluateSyncPreflight(
+    account: {
+      id: string;
+      organizationId: string;
+      platform: string;
+      status: string;
+      integrationMode: string;
+      encryptedCredentialsJson: Prisma.JsonValue | null;
+    },
+    jobType: string,
+  ): {
+    allowed: boolean;
+    failureCategory: 'PERMANENT_CONFIG' | 'TRANSIENT';
+    recommendedResolution: string;
+  } {
+    if (
+      account.integrationMode === 'FILE_BASED' ||
+      account.status === 'FILE_BASED' ||
+      account.status === 'API_ACCESS_PENDING'
+    ) {
+      return {
+        allowed: false,
+        failureCategory: 'PERMANENT_CONFIG',
+        recommendedResolution:
+          account.platform === 'MEESHO'
+            ? 'Meesho operates in official CSV/XLSX file-based mode. Upload order, catalogue, or inventory sheets in the Meesho File Imports tab instead of API sync.'
+            : `Channel account is ${account.status}; use file-based workflows or complete API onboarding before syncing.`,
+      };
+    }
+
+    const platform = account.platform as ChannelPlatform;
+    const caps = getChannelAdapter(platform).getCapabilities();
+    const supportsJob =
+      (jobType === 'ORDER_PULL' && caps.fetchOrders) ||
+      (jobType === 'CATALOGUE_PULL' && caps.fetchListings) ||
+      (jobType === 'INVENTORY_PUSH' && caps.updateInventory) ||
+      (jobType === 'TRACKING_PUSH' && caps.updateTracking) ||
+      (jobType === 'RECONCILE' && caps.fetchOrders);
+
+    if (!supportsJob) {
+      return {
+        allowed: false,
+        failureCategory: 'PERMANENT_CONFIG',
+        recommendedResolution: `${account.platform} adapter does not support ${jobType} (${account.integrationMode} mode).`,
+      };
+    }
+
+    if (!account.encryptedCredentialsJson) {
+      return {
+        allowed: false,
+        failureCategory: 'PERMANENT_CONFIG',
+        recommendedResolution: `Configure ${account.platform} API credentials and run Test Connection before enqueueing or retrying sync jobs.`,
+      };
+    }
+
+    let creds: ChannelCredentialsPayload;
+    try {
+      creds = decryptChannelCredentials(
+        account.organizationId,
+        account.id,
+        account.encryptedCredentialsJson as unknown as EncryptedCredentialsEnvelope,
+      );
+    } catch {
+      return {
+        allowed: false,
+        failureCategory: 'PERMANENT_CONFIG',
+        recommendedResolution: `Stored credentials could not be decrypted. Re-save ${account.platform} credentials and run Test Connection.`,
+      };
+    }
+
+    const missing: string[] = [];
+    if (platform === 'AMAZON') {
+      if (!creds.lwaClientId) missing.push('LWA Client ID');
+      if (!creds.lwaClientSecret) missing.push('LWA Client Secret');
+      if (!creds.lwaRefreshToken) missing.push('LWA Refresh Token');
+    } else if (platform === 'FLIPKART') {
+      if (!creds.flipkartAppId) missing.push('Flipkart App ID');
+      if (!creds.flipkartAppSecret) missing.push('Flipkart App Secret');
+      if (!creds.flipkartAccessToken && !creds.flipkartRefreshToken) missing.push('Access/Refresh Token');
+    } else if (platform === 'SHOPIFY') {
+      if (!creds.shopDomain) missing.push('Shop Domain');
+      if (!creds.accessToken) missing.push('Access Token');
+    } else if (platform === 'WOOCOMMERCE') {
+      if (!creds.storeUrl) missing.push('Store URL');
+      if (!creds.consumerKey) missing.push('Consumer Key');
+      if (!creds.consumerSecret) missing.push('Consumer Secret');
+    } else if (platform === 'CUSTOM_WEB') {
+      if (!creds.baseUrl) missing.push('Base URL');
+      if (!creds.apiKey) missing.push('API Key');
+    }
+
+    if (missing.length > 0) {
+      return {
+        allowed: false,
+        failureCategory: 'PERMANENT_CONFIG',
+        recommendedResolution: `Missing required ${account.platform} credentials: ${missing.join(', ')}. Update credentials and run Test Connection.`,
+      };
+    }
+
+    if (!['CONNECTED', 'PARTIALLY_SYNCED'].includes(account.status)) {
+      return {
+        allowed: false,
+        failureCategory: 'PERMANENT_CONFIG',
+        recommendedResolution: `Account status is ${account.status}. Run Test Connection to verify live connectivity before retrying.`,
+      };
+    }
+
+    return {
+      allowed: true,
+      failureCategory: 'TRANSIENT',
+      recommendedResolution: 'Configuration verified. Safe to retry if the previous failure was a transient network or rate-limit error.',
+    };
+  }
+
+  async updateAccount(
+    auth: AuthContext,
+    accountId: string,
+    input: {
+      accountName?: string;
+      defaultLocationId?: string | null;
+      externalLocationId?: string | null;
+      marketplaceRegion?: string | null;
+      sellerId?: string | null;
+    },
+    correlationId: string,
+  ): Promise<unknown> {
+    if (!hasPermission(auth.role, 'channel:credentials')) {
+      throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires channel:credentials' });
+    }
+    try {
+      return await this.prisma.runInTenant(auth.organizationId, async (tx) => {
+        const acct = await tx.channelAccount.findFirst({
+          where: { id: accountId, organizationId: auth.organizationId },
+        });
+        if (!acct) throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Channel account not found' });
+        await this.assertAccountWarehouseAccess(tx, auth, acct.defaultLocationId);
+        if (input.defaultLocationId) {
+          await assertAuthorizedLocation(tx, auth.organizationId, auth.userId, auth.role, input.defaultLocationId);
+        }
+
+        const updated = await tx.channelAccount.update({
+          where: { id: acct.id },
+          data: {
+            ...(input.accountName !== undefined ? { accountName: input.accountName.trim() } : {}),
+            ...(input.defaultLocationId !== undefined ? { defaultLocationId: input.defaultLocationId } : {}),
+            ...(input.externalLocationId !== undefined ? { externalLocationId: input.externalLocationId } : {}),
+            ...(input.marketplaceRegion !== undefined ? { marketplaceRegion: input.marketplaceRegion } : {}),
+            ...(input.sellerId !== undefined ? { sellerId: input.sellerId } : {}),
+          },
+          select: {
+            id: true,
+            platform: true,
+            accountName: true,
+            status: true,
+            integrationMode: true,
+            defaultLocationId: true,
+            externalLocationId: true,
+            marketplaceRegion: true,
+            sellerId: true,
+            lastVerifiedAt: true,
+            lastSyncAt: true,
+            updatedAt: true,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            organizationId: auth.organizationId,
+            actorUserId: auth.userId,
+            action: 'CHANNEL_ACCOUNT_UPDATED',
+            resourceType: 'channel_account',
+            resourceId: acct.id,
+            correlationId: correlationId || 'channel-account-update',
+            metadata: { changedFields: Object.keys(input) },
+          },
+        });
+
+        return updated;
+      });
+    } catch (err) {
+      this.mapDomainError(err);
+    }
+  }
+
   private assertPlatform(platform: string): ChannelPlatform {
     if (!SUPPORTED_PLATFORMS.has(platform as ChannelPlatform)) {
       throw new BadRequestException({
@@ -1114,22 +1298,11 @@ export class ChannelsService {
       return found;
     }).catch((e: unknown) => this.mapDomainError(e));
 
-    if (acct.integrationMode === 'FILE_BASED' || acct.status === 'FILE_BASED' || acct.status === 'API_ACCESS_PENDING') {
+    const preflight = this.evaluateSyncPreflight(acct, jobType);
+    if (!preflight.allowed) {
       throw new ConflictException({
         errorCode: API_ERROR_CODES.CONFLICT,
-        message: `Channel account is ${acct.status}; use structured CSV/Excel file imports instead of live API sync`,
-      });
-    }
-    if (!acct.encryptedCredentialsJson) {
-      throw new ConflictException({
-        errorCode: API_ERROR_CODES.CONFLICT,
-        message: 'Channel account is missing API credentials; configure credentials before syncing',
-      });
-    }
-    if (!['CONNECTED', 'PARTIALLY_SYNCED'].includes(acct.status)) {
-      throw new ConflictException({
-        errorCode: API_ERROR_CODES.CONFLICT,
-        message: `Channel account is ${acct.status}; verify connection before syncing`,
+        message: preflight.recommendedResolution,
       });
     }
 
@@ -1185,7 +1358,7 @@ export class ChannelsService {
     }
     return this.prisma.runInTenant(auth.organizationId, async (tx) => {
       const scope = await resolveAuthorizedLocationScope(tx, auth.organizationId, auth.userId, auth.role);
-      return tx.channelSyncJob.findMany({
+      const jobs = await tx.channelSyncJob.findMany({
         where: {
           organizationId: auth.organizationId,
           ...(accountId ? { channelAccountId: accountId } : {}),
@@ -1200,8 +1373,50 @@ export class ChannelsService {
                 },
               }),
         },
+        include: {
+          account: {
+            select: {
+              id: true,
+              organizationId: true,
+              platform: true,
+              accountName: true,
+              status: true,
+              integrationMode: true,
+              encryptedCredentialsJson: true,
+            },
+          },
+        },
         orderBy: { createdAt: 'desc' },
         take: 100,
+      });
+
+      return jobs.map((job) => {
+        const isTerminalFailure = ['FAILED', 'DEAD_LETTER'].includes(job.status);
+        const preflight = isTerminalFailure ? this.evaluateSyncPreflight(job.account, job.jobType) : null;
+        return {
+          id: job.id,
+          organizationId: job.organizationId,
+          channelAccountId: job.channelAccountId,
+          jobType: job.jobType,
+          direction: job.direction,
+          status: job.status,
+          attempts: job.attempts,
+          maxAttempts: job.maxAttempts,
+          lastError: job.lastError,
+          deadLetteredAt: job.deadLetteredAt,
+          completedAt: job.completedAt,
+          createdAt: job.createdAt,
+          account: {
+            id: job.account.id,
+            platform: job.account.platform,
+            accountName: job.account.accountName,
+            status: job.account.status,
+            integrationMode: job.account.integrationMode,
+          },
+          retryable: Boolean(isTerminalFailure && preflight?.allowed),
+          failureCategory: preflight?.failureCategory ?? null,
+          recommendedResolution: preflight?.recommendedResolution ?? null,
+        };
       });
     });
   }
@@ -1214,12 +1429,31 @@ export class ChannelsService {
       return await this.prisma.runInTenant(auth.organizationId, async (tx) => {
         const job = await tx.channelSyncJob.findFirst({
           where: { id: jobId, organizationId: auth.organizationId },
-          include: { account: { select: { defaultLocationId: true } } },
+          include: {
+            account: {
+              select: {
+                id: true,
+                organizationId: true,
+                platform: true,
+                status: true,
+                integrationMode: true,
+                encryptedCredentialsJson: true,
+                defaultLocationId: true,
+              },
+            },
+          },
         });
         if (!job) throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Sync job not found' });
         await this.assertAccountWarehouseAccess(tx, auth, job.account.defaultLocationId);
         if (!['FAILED', 'DEAD_LETTER'].includes(job.status)) {
           throw new ConflictException({ errorCode: API_ERROR_CODES.CONFLICT, message: 'Sync job is not in FAILED or DEAD_LETTER state' });
+        }
+        const preflight = this.evaluateSyncPreflight(job.account, job.jobType);
+        if (!preflight.allowed) {
+          throw new ConflictException({
+            errorCode: API_ERROR_CODES.CONFLICT,
+            message: preflight.recommendedResolution,
+          });
         }
         await tx.channelSyncJob.update({
           where: { id: job.id },

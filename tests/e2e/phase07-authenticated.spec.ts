@@ -174,8 +174,8 @@ test.describe.serial('SidOmni Phase 07 Authenticated Returns, Finance & Analytic
 
     await page.getByRole('tab', { name: /Marketplace Settlements/i }).click();
     const ref = `E2E-SET-${Date.now()}`;
-    await page.getByPlaceholder('Settlement Reference #').fill(ref);
-    await page.getByPlaceholder('Actual Paid ₹').fill('180.00');
+    await page.getByLabel(/Settlement Reference #/i).fill(ref);
+    await page.getByLabel(/Actual Bank Payout/i).fill('180.00');
     await page.locator('#settlement-file-input').setInputFiles({
       name: 'e2e-settlement.csv',
       mimeType: 'text/csv',
@@ -186,7 +186,7 @@ test.describe.serial('SidOmni Phase 07 Authenticated Returns, Finance & Analytic
     });
 
     await page.getByRole('button', { name: /Preview & Validate/i }).click();
-    await expect(page.getByText(/Preview: 1 rows/i)).toBeVisible();
+    await expect(page.getByText(/Validation Preview: 1 row\(s\)/i)).toBeVisible();
 
     await page.getByRole('button', { name: /Import Settlement/i }).click();
     await expect(page.getByText(new RegExp(`Settlement ${ref} imported`, 'i'))).toBeVisible();

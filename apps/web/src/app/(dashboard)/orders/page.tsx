@@ -1,8 +1,11 @@
 'use client';
 
+import { formatInrFromPaise } from '@sidomni/shared';
 import { Plus, Upload } from 'lucide-react';
 import Link from 'next/link';
-import React, { useCallback, useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-filter-bar';
 import { StatusIndicator, type StatusTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -11,7 +14,7 @@ import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states'
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch } from '@/lib/api-client';
 import { formatStatusLabel } from '@/lib/presentation';
-import { formatInrFromPaise } from '@sidomni/shared';
+import { buildFilterSearchParams, ORDER_CHANNEL_CODES, parseSharedFilters } from '@/lib/url-filters';
 
 interface OrderSummaryRow {
   id: string;
@@ -45,15 +48,17 @@ function statusTone(status: string): StatusTone {
   }
 }
 
-export default function OrdersDashboardPage() {
+function OrdersDashboardContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const filters = useMemo(() => parseSharedFilters(searchParams), [searchParams]);
+
   const [orders, setOrders] = useState<OrderSummaryRow[]>([]);
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [q, setQ] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [sourceFilter, setSourceFilter] = useState('');
+  const [searchDraft, setSearchDraft] = useState(filters.q);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,16 +66,33 @@ export default function OrdersDashboardPage() {
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
+  useEffect(() => {
+    setSearchDraft(filters.q);
+  }, [filters.q]);
+
+  const updateFilters = useCallback(
+    (patch: Record<string, string | number | undefined | null>, resetPage = true) => {
+      const next = buildFilterSearchParams(new URLSearchParams(searchParams.toString()), patch, { resetPage });
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const qs = new URLSearchParams({
-        page: String(page),
+        page: String(filters.page),
         limit: '25',
-        ...(q.trim() ? { q: q.trim() } : {}),
-        ...(statusFilter ? { status: statusFilter } : {}),
-        ...(sourceFilter ? { sourceType: sourceFilter } : {}),
+        ...(filters.q ? { q: filters.q } : {}),
+        ...(filters.status ? { status: filters.status } : {}),
+        ...(filters.sourceType ? { sourceType: filters.sourceType } : {}),
+        ...(filters.channelCode ? { channelCode: filters.channelCode } : {}),
+        ...(filters.from ? { from: filters.from } : {}),
+        ...(filters.to ? { to: filters.to } : {}),
+        ...(filters.locationId ? { locationId: filters.locationId } : {}),
       });
       const res = await apiFetch<{
         data: OrderSummaryRow[];
@@ -86,7 +108,7 @@ export default function OrdersDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, q, statusFilter, sourceFilter]);
+  }, [filters]);
 
   useEffect(() => {
     void load();
@@ -146,6 +168,67 @@ export default function OrdersDashboardPage() {
   const activeFulfilment = (summary.ALLOCATED ?? 0) + (summary.PARTIALLY_SHIPPED ?? 0);
   const completedCount = (summary.SHIPPED ?? 0) + (summary.DELIVERED ?? 0);
 
+  const activeFilterItems: ActiveFilterItem[] = [];
+  if (filters.channelCode) {
+    activeFilterItems.push({
+      key: 'channelCode',
+      label: 'Channel',
+      value: formatStatusLabel(filters.channelCode),
+      onRemove: () => updateFilters({ channelCode: '' }),
+    });
+  }
+  if (filters.status) {
+    activeFilterItems.push({
+      key: 'status',
+      label: 'Status',
+      value: formatStatusLabel(filters.status),
+      onRemove: () => updateFilters({ status: '' }),
+    });
+  }
+  if (filters.sourceType) {
+    activeFilterItems.push({
+      key: 'sourceType',
+      label: 'Source',
+      value: formatStatusLabel(filters.sourceType),
+      onRemove: () => updateFilters({ sourceType: '' }),
+    });
+  }
+  if (filters.from) {
+    activeFilterItems.push({
+      key: 'from',
+      label: 'From',
+      value: filters.from,
+      onRemove: () => updateFilters({ from: '' }),
+    });
+  }
+  if (filters.to) {
+    activeFilterItems.push({
+      key: 'to',
+      label: 'To',
+      value: filters.to,
+      onRemove: () => updateFilters({ to: '' }),
+    });
+  }
+  if (filters.locationId) {
+    activeFilterItems.push({
+      key: 'locationId',
+      label: 'Location',
+      value: filters.locationId.slice(0, 8),
+      onRemove: () => updateFilters({ locationId: '' }),
+    });
+  }
+  if (filters.q) {
+    activeFilterItems.push({
+      key: 'q',
+      label: 'Search',
+      value: filters.q,
+      onRemove: () => {
+        setSearchDraft('');
+        updateFilters({ q: '' });
+      },
+    });
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -195,22 +278,39 @@ export default function OrdersDashboardPage() {
 
       <Card>
         <search>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end">
-            <div className="sm:col-span-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 sm:items-end">
+            <div className="lg:col-span-2">
               <label htmlFor="ord-search" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
                 Search Order #, External ID, or Customer
               </label>
               <input
                 id="ord-search"
                 type="search"
-                value={q}
+                value={searchDraft}
                 onChange={(e) => {
-                  setQ(e.target.value);
-                  setPage(1);
+                  const val = e.target.value;
+                  setSearchDraft(val);
+                  updateFilters({ q: val });
                 }}
                 placeholder="ORD-... or customer name"
                 className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]"
               />
+            </div>
+            <div>
+              <label htmlFor="ord-channel" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
+                Channel
+              </label>
+              <select
+                id="ord-channel"
+                value={filters.channelCode}
+                onChange={(e) => updateFilters({ channelCode: e.target.value })}
+                className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]"
+              >
+                <option value="">All Channels</option>
+                {ORDER_CHANNEL_CODES.map((c) => (
+                  <option key={c} value={c}>{formatStatusLabel(c)}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label htmlFor="ord-status" className="mb-1 block text-[12px] font-medium text-[var(--color-muted-foreground)]">
@@ -218,17 +318,14 @@ export default function OrdersDashboardPage() {
               </label>
               <select
                 id="ord-status"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setPage(1);
-                }}
+                value={filters.status}
+                onChange={(e) => updateFilters({ status: e.target.value })}
                 className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]"
               >
                 <option value="">All Statuses</option>
                 {['DRAFT', 'CONFIRMED', 'ALLOCATED', 'PARTIALLY_SHIPPED', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURN_REQUESTED', 'RETURNED'].map(
                   (s) => (
-                    <option key={s} value={s}>{s}</option>
+                    <option key={s} value={s}>{formatStatusLabel(s)}</option>
                   ),
                 )}
               </select>
@@ -239,21 +336,26 @@ export default function OrdersDashboardPage() {
               </label>
               <select
                 id="ord-source"
-                value={sourceFilter}
-                onChange={(e) => {
-                  setSourceFilter(e.target.value);
-                  setPage(1);
-                }}
+                value={filters.sourceType}
+                onChange={(e) => updateFilters({ sourceType: e.target.value })}
                 className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]"
               >
                 <option value="">All Sources</option>
                 {['MANUAL', 'LOCAL_SHOP', 'WHOLESALE', 'WEBSITE', 'MARKETPLACE', 'BULK_IMPORT'].map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s} value={s}>{formatStatusLabel(s)}</option>
                 ))}
               </select>
             </div>
           </div>
         </search>
+        <ActiveFilterBar
+          className="mt-3"
+          items={activeFilterItems}
+          onResetAll={() => {
+            setSearchDraft('');
+            router.replace(pathname, { scroll: false });
+          }}
+        />
         {selectedIds.size > 0 && (
           <div className="mt-3 flex items-center justify-between rounded-[8px] bg-[var(--color-secondary-surface)] px-3 py-2 text-[13px]">
             <span>{selectedIds.size} order(s) selected</span>
@@ -351,10 +453,10 @@ export default function OrdersDashboardPage() {
           </div>
 
           <div className="mt-4 flex items-center justify-between text-[13px] text-[var(--color-muted-foreground)]">
-            <span>Page {page} of {totalPages}</span>
+            <span>Page {filters.page} of {totalPages}</span>
             <div className="flex gap-2">
-              <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-              <Button variant="secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+              <Button variant="secondary" disabled={filters.page <= 1} onClick={() => updateFilters({ page: filters.page - 1 }, false)}>Previous</Button>
+              <Button variant="secondary" disabled={filters.page >= totalPages} onClick={() => updateFilters({ page: filters.page + 1 }, false)}>Next</Button>
             </div>
           </div>
         </Card>
@@ -388,5 +490,13 @@ export default function OrdersDashboardPage() {
         </div>
       </Dialog>
     </div>
+  );
+}
+
+export default function OrdersDashboardPage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton rows={6} />}>
+      <OrdersDashboardContent />
+    </Suspense>
   );
 }

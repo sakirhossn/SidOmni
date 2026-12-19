@@ -395,6 +395,12 @@ export class AuthController {
         }
 
         // Active refresh: NEVER extend expiresAt and NEVER reset stepUpVerifiedAt
+        if (claims.aal === 'aal2') {
+          await tx.userProfile.updateMany({
+            where: { id: claims.userId, mfaEnrolled: false },
+            data: { mfaEnrolled: true },
+          });
+        }
         return tx.userSession.update({
           where: { id: existing.id },
           data: {
@@ -404,6 +410,12 @@ export class AuthController {
         });
       }
 
+      if (claims.aal === 'aal2') {
+        await tx.userProfile.updateMany({
+          where: { id: claims.userId, mfaEnrolled: false },
+          data: { mfaEnrolled: true },
+        });
+      }
       return tx.userSession.create({
         data: {
           organizationId: targetMembership.organization_id,
@@ -620,6 +632,10 @@ export class AuthController {
           message: 'Session is no longer active',
         });
       }
+      await tx.userProfile.updateMany({
+        where: { id: auth.userId, mfaEnrolled: false },
+        data: { mfaEnrolled: true },
+      });
       const sess = await tx.userSession.findUniqueOrThrow({
         where: { id: auth.sessionId },
         select: { expiresAt: true },

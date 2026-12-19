@@ -1,14 +1,17 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { hasPermission, type RoleCode } from '@sidomni/shared';
 import { Barcode, Boxes, ClipboardCheck, PackageCheck, ScanLine, ShieldAlert } from 'lucide-react';
+import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-filter-bar';
 import { apiFetch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { StatusIndicator } from '@/components/ui/badge';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
+import { buildFilterSearchParams, sanitizeUuidParam } from '@/lib/url-filters';
 
 type WmsTab = 'scanner' | 'picking' | 'grn' | 'cycle' | 'damaged';
 
@@ -125,11 +128,32 @@ interface DamagedBalanceRecord {
 const ctrlCls =
   'min-h-[44px] sm:min-h-[38px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px]';
 
-export default function WmsPage() {
+const VALID_WMS_TABS = new Set<WmsTab>(['scanner', 'picking', 'grn', 'cycle', 'damaged']);
+
+function WmsContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const rawTab = searchParams.get('tab') as WmsTab | null;
+  const tab: WmsTab = rawTab && VALID_WMS_TABS.has(rawTab) ? rawTab : 'scanner';
+  const urlLocationId = useMemo(() => sanitizeUuidParam(searchParams.get('locationId')), [searchParams]);
+
   const [role, setRole] = useState<RoleCode | null>(null);
-  const [tab, setTab] = useState<WmsTab>('scanner');
   const [locations, setLocations] = useState<LocationOpt[]>([]);
-  const [locationId, setLocationId] = useState<string>('');
+  const [locationId, setLocationId] = useState<string>(urlLocationId);
+
+  useEffect(() => {
+    setLocationId(urlLocationId);
+  }, [urlLocationId]);
+
+  const updateWmsParams = useCallback(
+    (patch: Record<string, string | undefined | null>) => {
+      const next = buildFilterSearchParams(new URLSearchParams(searchParams.toString()), patch);
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [queueOrders, setQueueOrders] = useState<QueueOrder[]>([]);
   const [pickLists, setPickLists] = useState<PickListRecord[]>([]);
@@ -231,7 +255,15 @@ export default function WmsPage() {
           </p>
         </div>
         <div className="w-full sm:w-64">
-          <select aria-label="Filter by warehouse location" className={ctrlCls} value={locationId} onChange={(e) => setLocationId(e.target.value)}>
+          <select
+            aria-label="Filter by warehouse location"
+            className={ctrlCls}
+            value={locationId}
+            onChange={(e) => {
+              setLocationId(e.target.value);
+              updateWmsParams({ locationId: e.target.value });
+            }}
+          >
             <option value="">All Authorized Locations</option>
             {locations.map((l) => (
               <option key={l.id} value={l.id}>
@@ -241,6 +273,30 @@ export default function WmsPage() {
           </select>
         </div>
       </div>
+
+      {urlLocationId && (() => {
+        const loc = locations.find((l) => l.id === urlLocationId);
+        const items: ActiveFilterItem[] = [
+          {
+            key: 'locationId',
+            label: 'Location',
+            value: loc ? `${loc.code} — ${loc.name}` : urlLocationId.slice(0, 8),
+            onRemove: () => {
+              setLocationId('');
+              updateWmsParams({ locationId: '' });
+            },
+          },
+        ];
+        return (
+          <ActiveFilterBar
+            items={items}
+            onResetAll={() => {
+              setLocationId('');
+              updateWmsParams({ locationId: '' });
+            }}
+          />
+        );
+      })()}
 
       {statusMsg && (
         <div role="status" className="rounded-[8px] border border-[var(--color-primary)] bg-[var(--color-surface)] px-4 py-3 text-[13px]">
@@ -289,7 +345,7 @@ export default function WmsPage() {
             type="button"
             variant={tab === key ? 'primary' : 'outline'}
             size="sm"
-            onClick={() => setTab(key)}
+            onClick={() => updateWmsParams({ tab: key })}
             role="tab"
             aria-selected={tab === key}
           >
@@ -889,5 +945,13 @@ export default function WmsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function WmsPage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton rows={6} />}>
+      <WmsContent />
+    </Suspense>
   );
 }

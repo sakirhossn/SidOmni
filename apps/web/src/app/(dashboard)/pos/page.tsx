@@ -119,6 +119,7 @@ export default function PosPage() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
   const [catalogResults, setCatalogResults] = useState<PosCatalogVariant[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerId, setCustomerId] = useState('');
@@ -491,25 +492,52 @@ export default function PosPage() {
                 </Button>
               </form>
 
-              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {catalogResults.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    disabled={v.availableToSell <= 0}
-                    onClick={() => addToCart(v)}
-                    className="flex min-h-[56px] items-center justify-between rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-left transition-colors hover:bg-[var(--color-surface-secondary)] disabled:opacity-50"
-                  >
-                    <div>
-                      <div className="font-mono text-[12px] font-semibold">{v.masterSku}</div>
-                      <div className="text-[13px] font-medium">{v.product?.name} — {v.variantName}</div>
-                      <div className="text-[11px] text-[var(--color-muted-foreground)]">Stock: {v.availableToSell}</div>
-                    </div>
-                    <div className="font-mono text-[14px] font-semibold tabular-nums">
-                      {formatInr(v.sellingPricePaise)}
-                    </div>
-                  </button>
-                ))}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={!inStockOnly ? 'primary' : 'outline'}
+                  onClick={() => setInStockOnly(false)}
+                >
+                  All Products ({catalogResults.length})
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={inStockOnly ? 'primary' : 'outline'}
+                  onClick={() => setInStockOnly(true)}
+                >
+                  In Stock Only ({catalogResults.filter((v) => v.availableToSell > 0).length})
+                </Button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {catalogResults
+                  .filter((v) => !inStockOnly || v.availableToSell > 0)
+                  .map((v) => {
+                    const stockTone = v.availableToSell <= 0 ? 'error' : v.availableToSell <= 5 ? 'warning' : 'success';
+                    const stockLabel = v.availableToSell <= 0 ? 'Out of Stock' : v.availableToSell <= 5 ? `Low (${String(v.availableToSell)})` : `In Stock (${String(v.availableToSell)})`;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        disabled={v.availableToSell <= 0}
+                        onClick={() => addToCart(v)}
+                        className="flex min-h-[68px] items-center justify-between gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-left transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--color-surface-secondary)] disabled:opacity-50"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] font-semibold text-[var(--color-muted-foreground)]">{v.masterSku}</span>
+                            <StatusIndicator tone={stockTone} label={stockLabel} />
+                          </div>
+                          <div className="mt-1 truncate text-[13px] font-medium">{v.product?.name} — {v.variantName}</div>
+                        </div>
+                        <div className="shrink-0 font-mono text-[14px] font-semibold tabular-nums">
+                          {formatInr(v.sellingPricePaise)}
+                        </div>
+                      </button>
+                    );
+                  })}
               </div>
             </Card>
           </div>

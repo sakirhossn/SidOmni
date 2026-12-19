@@ -232,6 +232,9 @@ export class OrdersController {
     @Query('status') status?: string,
     @Query('sourceType') sourceType?: string,
     @Query('channelCode') channelCode?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('locationId', new ParseUUIDPipe({ optional: true })) locationId?: string,
   ) {
     return this.orders.listOrders(getAuthContext(req), {
       page: page ? Number(page) : undefined,
@@ -240,6 +243,9 @@ export class OrdersController {
       status: parseOptionalEnum(status, ORDER_STATUSES, 'status'),
       sourceType: parseOptionalEnum(sourceType, ORDER_SOURCE_TYPES, 'sourceType'),
       channelCode: parseOptionalEnum(channelCode, ORDER_CHANNEL_CODES, 'channelCode'),
+      from,
+      to,
+      locationId,
     });
   }
 

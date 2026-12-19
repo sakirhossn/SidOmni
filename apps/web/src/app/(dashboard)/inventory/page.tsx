@@ -2,13 +2,16 @@
 
 import { CheckCircle2, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
-import React, { useCallback, useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-filter-bar';
 import { StatusIndicator } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch, formatInrFromPaise } from '@/lib/api-client';
+import { buildFilterSearchParams, parseSharedFilters } from '@/lib/url-filters';
 
 interface BalanceRow {
   id: string;
@@ -25,13 +28,16 @@ interface BalanceRow {
   location?: { id: string; code: string; name: string };
 }
 
-export default function InventoryOverviewPage() {
+function InventoryOverviewContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const filters = useMemo(() => parseSharedFilters(searchParams), [searchParams]);
+  const lowStockOnly = searchParams.get('lowStockOnly') === 'true';
+
   const [balances, setBalances] = useState<BalanceRow[]>([]);
   const [locations, setLocations] = useState<Array<{ id: string; code: string; name: string }>>([]);
-  const [locationId, setLocationId] = useState('');
-  const [q, setQ] = useState('');
-  const [lowStockOnly, setLowStockOnly] = useState(false);
-  const [page, setPage] = useState(1);
+  const [searchDraft, setSearchDraft] = useState(filters.q);
   const [totalPages, setTotalPages] = useState(1);
   const [summary, setSummary] = useState<{
     totalPhysicalQty: number;
@@ -43,13 +49,26 @@ export default function InventoryOverviewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setSearchDraft(filters.q);
+  }, [filters.q]);
+
+  const updateFilters = useCallback(
+    (patch: Record<string, string | number | undefined | null>, resetPage = true) => {
+      const next = buildFilterSearchParams(new URLSearchParams(searchParams.toString()), patch, { resetPage });
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ page: String(page), limit: '25' });
-      if (locationId) params.set('locationId', locationId);
-      if (q.trim()) params.set('q', q.trim());
+      const params = new URLSearchParams({ page: String(filters.page), limit: '25' });
+      if (filters.locationId) params.set('locationId', filters.locationId);
+      if (filters.q) params.set('q', filters.q);
       if (lowStockOnly) params.set('lowStockOnly', 'true');
 
       const [balRes, locRes] = await Promise.all([
@@ -74,7 +93,7 @@ export default function InventoryOverviewPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, locationId, q, lowStockOnly]);
+  }, [filters.page, filters.locationId, filters.q, lowStockOnly]);
 
   useEffect(() => {
     void load();
@@ -164,10 +183,11 @@ export default function InventoryOverviewPage() {
               <input
                 id="inv-search"
                 type="search"
-                value={q}
+                value={searchDraft}
                 onChange={(e) => {
-                  setQ(e.target.value);
-                  setPage(1);
+                  const val = e.target.value;
+                  setSearchDraft(val);
+                  updateFilters({ q: val });
                 }}
                 placeholder="Search SKU..."
                 className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]"
@@ -179,11 +199,8 @@ export default function InventoryOverviewPage() {
               </label>
               <select
                 id="inv-loc"
-                value={locationId}
-                onChange={(e) => {
-                  setLocationId(e.target.value);
-                  setPage(1);
-                }}
+                value={filters.locationId}
+                onChange={(e) => updateFilters({ locationId: e.target.value })}
                 className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px]"
               >
                 <option value="">All Authorized Locations</option>
@@ -198,12 +215,31 @@ export default function InventoryOverviewPage() {
               <input
                 type="checkbox"
                 checked={lowStockOnly}
-                onChange={(e) => setLowStockOnly(e.target.checked)}
+                onChange={(e) => updateFilters({ lowStockOnly: e.target.checked ? 'true' : '' })}
               />
               <span>Low stock only</span>
             </label>
           </div>
         </search>
+        {(() => {
+          const items: ActiveFilterItem[] = [];
+          if (filters.locationId) {
+            const loc = locations.find((l) => l.id === filters.locationId);
+            items.push({ key: 'locationId', label: 'Location', value: loc ? `${loc.code} — ${loc.name}` : filters.locationId.slice(0, 8), onRemove: () => updateFilters({ locationId: '' }) });
+          }
+          if (filters.q) items.push({ key: 'q', label: 'Search', value: filters.q, onRemove: () => { setSearchDraft(''); updateFilters({ q: '' }); } });
+          if (lowStockOnly) items.push({ key: 'lowStockOnly', label: 'Stock', value: 'Low stock only', onRemove: () => updateFilters({ lowStockOnly: '' }) });
+          return (
+            <ActiveFilterBar
+              className="mt-3"
+              items={items}
+              onResetAll={() => {
+                setSearchDraft('');
+                router.replace(pathname, { scroll: false });
+              }}
+            />
+          );
+        })()}
       </Card>
 
       {error && <ErrorState message={error} />}
@@ -283,14 +319,22 @@ export default function InventoryOverviewPage() {
           </DataTableWrapper>
           </div>
           <div className="mt-4 flex items-center justify-between text-[13px] text-[var(--color-muted-foreground)]">
-            <span>Page {page} of {totalPages}</span>
+            <span>Page {filters.page} of {totalPages}</span>
             <div className="flex gap-2">
-              <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-              <Button variant="secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+              <Button variant="secondary" disabled={filters.page <= 1} onClick={() => updateFilters({ page: filters.page - 1 }, false)}>Previous</Button>
+              <Button variant="secondary" disabled={filters.page >= totalPages} onClick={() => updateFilters({ page: filters.page + 1 }, false)}>Next</Button>
             </div>
           </div>
         </Card>
       )}
     </div>
+  );
+}
+
+export default function InventoryOverviewPage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton rows={6} />}>
+      <InventoryOverviewContent />
+    </Suspense>
   );
 }

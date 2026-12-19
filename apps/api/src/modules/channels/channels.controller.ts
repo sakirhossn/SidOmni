@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -74,6 +75,14 @@ const updateCredentialsSchema = z.object({
   credentials: credentialsSchema,
 });
 
+const updateAccountSchema = z.object({
+  accountName: z.string().trim().min(1).max(120).optional(),
+  defaultLocationId: z.uuid().nullable().optional(),
+  externalLocationId: z.string().trim().max(128).nullable().optional(),
+  marketplaceRegion: z.string().trim().max(32).nullable().optional(),
+  sellerId: z.string().trim().max(128).nullable().optional(),
+});
+
 const skuMappingSchema = z.object({
   variantId: z.uuid(),
   externalSku: z.string().trim().min(1).max(128),
@@ -132,6 +141,22 @@ export class ChannelsController {
     return this.channels.createAccount(
       getAuthContext(req),
       parseBody(createAccountSchema, body),
+      req.correlationId ?? '',
+    );
+  }
+
+  @Patch('accounts/:accountId')
+  @RequirePermissions('channel:credentials')
+  @RequireRecentAuth()
+  updateAccount(
+    @Req() req: AuthenticatedRequest,
+    @Param('accountId', new ParseUUIDPipe()) accountId: string,
+    @Body() body: unknown,
+  ) {
+    return this.channels.updateAccount(
+      getAuthContext(req),
+      accountId,
+      parseBody(updateAccountSchema, body),
       req.correlationId ?? '',
     );
   }

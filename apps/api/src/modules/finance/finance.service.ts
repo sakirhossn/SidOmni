@@ -1326,7 +1326,11 @@ export class FinanceService {
           supplierPayments,
           settlements,
         ] = await Promise.all([
-          tx.order.aggregate({ where: orderWhere, _sum: { totalPaise: true }, _count: { _all: true } }),
+          tx.order.aggregate({
+            where: orderWhere,
+            _sum: { totalPaise: true, subtotalPaise: true, discountPaise: true, taxPaise: true },
+            _count: { _all: true },
+          }),
           tx.order.aggregate({ where: nonMktOrderWhere, _sum: { totalPaise: true } }),
           tx.order.findMany({
             where: { ...orderWhere, sourceType: 'MARKETPLACE' },
@@ -1378,6 +1382,8 @@ export class FinanceService {
         ]);
 
         const grossSalesPaise = orderAgg._sum.totalPaise ?? 0n;
+        const taxableSalesPaise = (orderAgg._sum.subtotalPaise ?? 0n) - (orderAgg._sum.discountPaise ?? 0n);
+        const gstTaxPaise = orderAgg._sum.taxPaise ?? 0n;
         const nonMktSalesPaise = nonMktOrderAgg._sum.totalPaise ?? 0n;
         const posReceivedPaise = posPayAgg._sum.amountPaise ?? 0n;
         const marketplaceSettledPaise = settlementAgg._sum.actualPaidPaise ?? 0n;
@@ -1407,6 +1413,8 @@ export class FinanceService {
           summary: {
             totalOrders: orderAgg._count._all,
             grossSalesPaise,
+            taxableSalesPaise,
+            gstTaxPaise,
             posReceivedPaise,
             marketplaceSettledPaise,
             receivedPaymentsPaise,

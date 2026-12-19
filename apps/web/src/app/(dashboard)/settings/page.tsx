@@ -123,6 +123,61 @@ type SettingsTab = 'profile' | 'invoicing' | 'inventory' | 'notifications';
 const inputCls =
   'min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[14px] text-[var(--color-foreground)] disabled:bg-[var(--color-surface-secondary)] disabled:text-[var(--color-muted-foreground)]';
 
+type SettingsFieldKey =
+  | 'displayName'
+  | 'gstin'
+  | 'pan'
+  | 'contactEmail'
+  | 'contactPhone'
+  | 'stateCode'
+  | 'pincode'
+  | 'invoicePrefix'
+  | 'lowStockThresholdDefault'
+  | 'reservationExpiryHours';
+
+function validateSettingsForm(form: FormState | null): Partial<Record<SettingsFieldKey, string>> {
+  if (!form) return {};
+  const errs: Partial<Record<SettingsFieldKey, string>> = {};
+  if (form.displayName.trim().length < 2) {
+    errs.displayName = 'Display name must be at least 2 characters.';
+  }
+  const gstin = form.gstin.trim().toUpperCase();
+  if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
+    errs.gstin = 'Invalid 15-character Indian GSTIN (e.g. 29AABCB1234F1Z5).';
+  }
+  const pan = form.pan.trim().toUpperCase();
+  if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+    errs.pan = 'Invalid 10-character Indian PAN (e.g. AABCB1234F).';
+  }
+  const email = form.contactEmail.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errs.contactEmail = 'Enter a valid business email address.';
+  }
+  const phone = form.contactPhone.trim();
+  if (phone && !/^\+?[0-9\s-]{7,18}$/.test(phone)) {
+    errs.contactPhone = 'Enter 7–18 digits (optional +, spaces, or hyphens).';
+  }
+  const stateCode = form.stateCode.trim();
+  if (stateCode && !/^(0[1-9]|[12][0-9]|3[0-8]|9[7-9])$/.test(stateCode)) {
+    errs.stateCode = 'Use a valid 2-digit GST state code (01–38 or 97–99).';
+  }
+  const pincode = form.pincode.trim();
+  if (pincode && !/^[1-9][0-9]{5}$/.test(pincode)) {
+    errs.pincode = 'Invalid 6-digit Indian pincode.';
+  }
+  const prefix = form.invoicePrefix.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{2,16}$/.test(prefix)) {
+    errs.invoicePrefix = 'Invoice prefix must be 2–16 letters, digits, or hyphens.';
+  }
+  if (!Number.isInteger(form.lowStockThresholdDefault) || form.lowStockThresholdDefault < 0 || form.lowStockThresholdDefault > 10000) {
+    errs.lowStockThresholdDefault = 'Must be an integer between 0 and 10,000.';
+  }
+  if (!Number.isInteger(form.reservationExpiryHours) || form.reservationExpiryHours < 1 || form.reservationExpiryHours > 168) {
+    errs.reservationExpiryHours = 'Must be an integer between 1 and 168 hours.';
+  }
+  return errs;
+}
+
 export default function SettingsPage() {
   const [role, setRole] = useState<RoleCode | null>(null);
   const [data, setData] = useState<SettingsResponse | null>(null);
@@ -164,6 +219,9 @@ export default function SettingsPage() {
     return JSON.stringify(form) !== JSON.stringify(savedForm);
   }, [form, savedForm]);
 
+  const fieldErrors = useMemo(() => (editing ? validateSettingsForm(form) : {}), [editing, form]);
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0;
+
   useEffect(() => {
     if (!editing || !isDirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -182,13 +240,10 @@ export default function SettingsPage() {
     setStatusMsg(null);
 
     const gstinClean = form.gstin.trim().toUpperCase();
-    if (gstinClean && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstinClean)) {
-      setError('Invalid Indian GSTIN format (expected 15 alphanumeric characters).');
-      return;
-    }
     const panClean = form.pan.trim().toUpperCase();
-    if (panClean && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panClean)) {
-      setError('Invalid Indian PAN format (expected 10 characters, e.g. ABCDE1234F).');
+    const errs = validateSettingsForm(form);
+    if (Object.keys(errs).length > 0) {
+      setError(Object.values(errs)[0] ?? 'Please correct the highlighted validation errors before saving.');
       return;
     }
 
@@ -264,7 +319,7 @@ export default function SettingsPage() {
                   <X className="h-4 w-4" aria-hidden="true" />
                   <span>Cancel</span>
                 </Button>
-                <Button type="submit" form="org-settings-form" size="sm" disabled={saving || !isDirty}>
+                <Button type="submit" form="org-settings-form" size="sm" disabled={saving || !isDirty || hasFieldErrors}>
                   <Save className="h-4 w-4" aria-hidden="true" />
                   <span>{saving ? 'Saving...' : 'Save Changes'}</span>
                 </Button>
@@ -331,9 +386,13 @@ export default function SettingsPage() {
                   className={inputCls}
                   disabled={!editing}
                   required
+                  aria-invalid={Boolean(fieldErrors.displayName)}
                   value={form.displayName}
                   onChange={(e) => setForm({ ...form, displayName: e.target.value })}
                 />
+                {fieldErrors.displayName && (
+                  <p role="alert" className="mt-1 text-[11px] text-[var(--color-error-text)]">{fieldErrors.displayName}</p>
+                )}
               </div>
               <div>
                 <label htmlFor="org-legal-name" className="mb-1 block text-[12px] font-medium">
@@ -358,9 +417,13 @@ export default function SettingsPage() {
                   disabled={!editing}
                   maxLength={15}
                   placeholder="29AABCB1234F1Z5"
+                  aria-invalid={Boolean(fieldErrors.gstin)}
                   value={form.gstin}
                   onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
                 />
+                {fieldErrors.gstin && (
+                  <p role="alert" className="mt-1 text-[11px] text-[var(--color-error-text)]">{fieldErrors.gstin}</p>
+                )}
               </div>
               <div>
                 <label htmlFor="org-pan" className="mb-1 block text-[12px] font-medium">
@@ -372,9 +435,13 @@ export default function SettingsPage() {
                   disabled={!editing}
                   maxLength={10}
                   placeholder="AABCB1234F"
+                  aria-invalid={Boolean(fieldErrors.pan)}
                   value={form.pan}
                   onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })}
                 />
+                {fieldErrors.pan && (
+                  <p role="alert" className="mt-1 text-[11px] text-[var(--color-error-text)]">{fieldErrors.pan}</p>
+                )}
               </div>
               <div>
                 <label htmlFor="org-email" className="mb-1 block text-[12px] font-medium">
@@ -386,9 +453,13 @@ export default function SettingsPage() {
                   className={inputCls}
                   disabled={!editing}
                   placeholder="billing@company.in"
+                  aria-invalid={Boolean(fieldErrors.contactEmail)}
                   value={form.contactEmail}
                   onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
                 />
+                {fieldErrors.contactEmail && (
+                  <p role="alert" className="mt-1 text-[11px] text-[var(--color-error-text)]">{fieldErrors.contactEmail}</p>
+                )}
               </div>
               <div>
                 <label htmlFor="org-phone" className="mb-1 block text-[12px] font-medium">
@@ -399,9 +470,13 @@ export default function SettingsPage() {
                   className={inputCls}
                   disabled={!editing}
                   placeholder="+91 80 4123 4567"
+                  aria-invalid={Boolean(fieldErrors.contactPhone)}
                   value={form.contactPhone}
                   onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
                 />
+                {fieldErrors.contactPhone && (
+                  <p role="alert" className="mt-1 text-[11px] text-[var(--color-error-text)]">{fieldErrors.contactPhone}</p>
+                )}
               </div>
               <div className="md:col-span-2">
                 <label htmlFor="org-addr1" className="mb-1 block text-[12px] font-medium">
@@ -438,9 +513,13 @@ export default function SettingsPage() {
                     disabled={!editing}
                     maxLength={2}
                     placeholder="29"
+                    aria-invalid={Boolean(fieldErrors.stateCode)}
                     value={form.stateCode}
                     onChange={(e) => setForm({ ...form, stateCode: e.target.value })}
                   />
+                  {fieldErrors.stateCode && (
+                    <p role="alert" className="mt-1 text-[11px] text-[var(--color-error-text)]">{fieldErrors.stateCode}</p>
+                  )}
                 </div>
                 <div className="col-span-1">
                   <label htmlFor="org-state" className="mb-1 block text-[12px] font-medium">
@@ -465,9 +544,13 @@ export default function SettingsPage() {
                     disabled={!editing}
                     maxLength={6}
                     placeholder="560038"
+                    aria-invalid={Boolean(fieldErrors.pincode)}
                     value={form.pincode}
                     onChange={(e) => setForm({ ...form, pincode: e.target.value })}
                   />
+                  {fieldErrors.pincode && (
+                    <p role="alert" className="mt-1 text-[11px] text-[var(--color-error-text)]">{fieldErrors.pincode}</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -506,9 +589,13 @@ export default function SettingsPage() {
                   disabled={!editing}
                   maxLength={16}
                   required
+                  aria-invalid={Boolean(fieldErrors.invoicePrefix)}
                   value={form.invoicePrefix}
                   onChange={(e) => setForm({ ...form, invoicePrefix: e.target.value.toUpperCase() })}
                 />
+                {fieldErrors.invoicePrefix && (
+                  <p role="alert" className="mt-1 text-[11px] text-[var(--color-error-text)]">{fieldErrors.invoicePrefix}</p>
+                )}
               </div>
               <div className="md:col-span-2">
                 <label htmlFor="org-receipt-footer" className="mb-1 block text-[12px] font-medium">
