@@ -152,5 +152,7 @@ pnpm test:e2e
 | [System Architecture](./docs/ARCHITECTURE.md) | Modular monolith, worker topology & Architecture Decision Records (ADRs) |
 | [Security Architecture](./docs/SECURITY.md) | OWASP ASVS L2 controls, RLS, MFA, CSRF, AES-256-GCM & release gates |
 | [Backup & Recovery Guide](./docs/BACKUP-RECOVERY.md) | RPO/RTO targets, PITR requirements & restoration drill procedure |
+| [Phase 11 Staging Readiness](./docs/PHASE-11-STAGING-READINESS-REPORT.md) | Module audit, [Staging Architecture](./docs/STAGING-ARCHITECTURE.md), [Cost Estimates](./docs/INFRASTRUCTURE-COST-ESTIMATE.md), [Cutover Runbook](./docs/PRODUCTION-CUTOVER-RUNBOOK.md) & [Rollback Plan](./docs/RELEASE-ROLLBACK-PLAN.md) |
+| [Master Future Expansion Roadmap](./docs/SIDOMNI-FUTURE-EXPANSION-ROADMAP.md) | Phases 12–18 roadmap, [Future Feature Backlog (43 items)](./docs/FUTURE-FEATURE-BACKLOG.md) & [Future Architecture Plan](./docs/FUTURE-ARCHITECTURE-PLAN.md) |
 | [Design System v1.0](./docs/design.md) | Authoritative Graphite & Neo Mint visual tokens, typography & accessibility |
 | [Permanent Agent Rules](./AGENTS.md) | Mandatory engineering, security & release governance rules |

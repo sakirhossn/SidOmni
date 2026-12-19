@@ -1,6 +1,7 @@
-# SidOmni — Functional Gap Analysis (Phase 10.2)
+# SidOmni — Functional Gap Analysis (Phase 11)
 
-**Date:** 2026-12-18
+**Date:** 2026-12-19  
+**Future Roadmap Reference:** [SIDOMNI-FUTURE-EXPANSION-ROADMAP.md](./SIDOMNI-FUTURE-EXPANSION-ROADMAP.md) | [FUTURE-FEATURE-BACKLOG.md](./FUTURE-FEATURE-BACKLOG.md)
 
 ---
 
@@ -17,4 +18,5 @@
 ## 2. Externally Blocked Items (Not Defective, Awaiting External Inputs)
 
 1. **Live Amazon SP-API & Flipkart Seller API Synchronization:** Adapters, SSRF allowlists, LWA/OAuth token exchange, encrypted credential storage, and connection verification are implemented. Live execution requires real seller credentials entered by the organization owner in **Sales Channels**.
-2. **Production Infrastructure & `v1.0.0` Tag:** Staging/production cloud provisioning, Supabase production auth configuration, and `v1.0.0` tagging are held pending explicit owner UAT sign-off.
+2. **Production Infrastructure & `v1.0.0` Tag:** Staging/production cloud provisioning, physical PITR/storage DR drills, Supabase production auth configuration, and `v1.0.0` tagging are held pending explicit owner approval.
+3. **Post-v1.0.0 Expansion (`Phases 12–18`):** 43 proposed future capabilities are catalogued in [FUTURE-FEATURE-BACKLOG.md](./FUTURE-FEATURE-BACKLOG.md) as `PROPOSED` / `PARTIALLY_IMPLEMENTED` / `EXTERNALLY_GATED` / `DEFERRED` and remain out of `v1.0.0` scope.

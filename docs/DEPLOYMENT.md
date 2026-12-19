@@ -1,8 +1,9 @@
 # SidOmni — Complete Cloud Deployment, Operations & Recovery Guide
 
-**Last Updated:** 2026-12-17  
+**Last Updated:** 2026-12-19  
 **Target Audience:** Non-technical administrator / DevOps operator deploying SidOmni for an Indian e-commerce & retail business  
-**Local Environment Setup:** See [ENVIRONMENT-SETUP.md](./ENVIRONMENT-SETUP.md)  
+**Local Environment Setup:** See [ENVIRONMENT-SETUP.md](./ENVIRONMENT-SETUP.md) | [ENVIRONMENT-CONFIGURATION-GUIDE.md](./ENVIRONMENT-CONFIGURATION-GUIDE.md)  
+**Phase 11 Cost & Staging Guides:** [INFRASTRUCTURE-COST-ESTIMATE.md](./INFRASTRUCTURE-COST-ESTIMATE.md) | [STAGING-ARCHITECTURE.md](./STAGING-ARCHITECTURE.md) | [PRODUCTION-CUTOVER-RUNBOOK.md](./PRODUCTION-CUTOVER-RUNBOOK.md) | [RELEASE-ROLLBACK-PLAN.md](./RELEASE-ROLLBACK-PLAN.md)  
 **Backup & DR Details:** See [BACKUP-RECOVERY.md](./BACKUP-RECOVERY.md)
 
 > **Important Approval Gate:** Do **not** purchase hosting, provision paid cloud infrastructure, or tag `v1.0.0` until all CI/security gates are green and explicit owner approval is given.
