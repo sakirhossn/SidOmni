@@ -7,7 +7,9 @@
 
 ## 1. Prerequisites (Externally Provisioned)
 
-1. **Managed PostgreSQL 16+ (Supabase Pro + PITR):**
+   - **Compute (`BLR1`):** DigitalOcean Basic Droplet `2 vCPU / 4 GB RAM / 80 GB SSD` (`$24/mo`).
+   - **Database (`BLR1`):** DigitalOcean Managed PostgreSQL 16 Basic `1 vCPU / 1 GB RAM / 10 GB SSD` (`$15/mo`, 7-day PITR included at `$0` extra).
+   - **Temporary Restoration Cluster Cost:** Forking Managed PG for a 1–2 hour PITR drill provisions a temporary Basic cluster at `$0.0223/hr` (`~$0.05` total if destroyed immediately after verification; requires owner approval before creation).
    - Separate staging database with `sidomni_migrator` (migrations only) and `sidomni_app` (`NOBYPASSRLS`, non-owner runtime role).
    - Enable continuous WAL archiving / Point-in-Time Recovery (PITR).
 2. **Supabase Auth (Staging Project):**

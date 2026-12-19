@@ -12,7 +12,7 @@
 5. **Optional (when scaling):** Resend account (transactional email), Sentry account (error tracking).
 
 ## 2. Step-by-Step Staging Provisioning Sequence (Post-Approval)
-1. **Provision DigitalOcean `BLR1` Droplet:** Ubuntu 24.04 LTS, `2 vCPU / 2 GB RAM` (`$12/mo`) or `4 GB RAM` (`$24/mo`), SSH key only, UFW allowing `22`, `80`, `443` only.
+1. **Provision DigitalOcean `BLR1` Droplet:** Ubuntu 24.04 LTS, `2 vCPU / 4 GB RAM / 80 GB SSD` (`$24/mo`), SSH key only, UFW allowing `22`, `80`, `443` only.
 2. **Attach Block Volume (`20 GB`, `BLR1`):** Format `ext4` and mount at `/var/lib/sidomni/storage` (`sidomni_storage`).
 3. **Provision DigitalOcean Managed PostgreSQL 16 (`BLR1`):** Basic `1 vCPU / 1 GB / 10 GB` (`$15/mo`, 7-day PITR included), restrict Trusted Sources to the Staging Droplet only.
 4. **Bootstrap DB Roles:** Run `CREATE DATABASE sidomni_staging;` and `infrastructure/postgres/init-roles.sql`, replacing all placeholder passwords with 32-byte random passwords.

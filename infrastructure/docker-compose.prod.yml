@@ -7,6 +7,8 @@ services:
     image: caddy:2.8-alpine
     container_name: sidomni-caddy
     restart: unless-stopped
+    stop_grace_period: 15s
+    mem_limit: 256m
     ports:
       - "80:80"
       - "443:443"
@@ -25,11 +27,14 @@ services:
       - sidomni_internal
 
   api:
+    image: ${SIDOMNI_IMAGE:-sidomni-app:latest}
     build:
       context: ..
       dockerfile: infrastructure/Dockerfile
     container_name: sidomni-api
     restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 1536m
     command: ["node", "apps/api/dist/main.js"]
     env_file:
       - ${SIDOMNI_API_ENV_FILE:-../.env.api.production}
@@ -47,11 +52,14 @@ services:
       - sidomni_internal
 
   worker:
+    image: ${SIDOMNI_IMAGE:-sidomni-app:latest}
     build:
       context: ..
       dockerfile: infrastructure/Dockerfile
     container_name: sidomni-worker
     restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 768m
     command: ["node", "apps/worker/dist/main.js"]
     env_file:
       - ${SIDOMNI_WORKER_ENV_FILE:-../.env.worker.production}
@@ -71,6 +79,7 @@ services:
       - sidomni_internal
 
   web:
+    image: ${SIDOMNI_IMAGE:-sidomni-app:latest}
     build:
       context: ..
       dockerfile: infrastructure/Dockerfile
@@ -81,6 +90,8 @@ services:
         NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
     container_name: sidomni-web
     restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 1024m
     command: ["pnpm", "--filter", "@sidomni/web", "start"]
     env_file:
       - ${SIDOMNI_WEB_ENV_FILE:-../.env.web.production}

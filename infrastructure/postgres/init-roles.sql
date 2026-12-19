@@ -5,9 +5,19 @@
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sidomni_migrator') THEN
-    CREATE ROLE sidomni_migrator WITH LOGIN PASSWORD 'CHANGE_ME_MIGRATOR_PASSWORD' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS;
+    BEGIN
+      CREATE ROLE sidomni_migrator WITH LOGIN PASSWORD 'CHANGE_ME_MIGRATOR_PASSWORD' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS;
+    EXCEPTION WHEN insufficient_privilege THEN
+      -- Managed PostgreSQL (e.g., DigitalOcean doadmin) does not permit granting BYPASSRLS;
+      -- table ownership via ALTER SCHEMA public OWNER TO sidomni_migrator is sufficient for DDL migrations.
+      CREATE ROLE sidomni_migrator WITH LOGIN PASSWORD 'CHANGE_ME_MIGRATOR_PASSWORD' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+    END;
   ELSE
-    ALTER ROLE sidomni_migrator WITH BYPASSRLS;
+    BEGIN
+      ALTER ROLE sidomni_migrator WITH BYPASSRLS;
+    EXCEPTION WHEN insufficient_privilege THEN
+      NULL;
+    END;
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sidomni_app') THEN
