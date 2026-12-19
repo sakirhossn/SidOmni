@@ -1,12 +1,15 @@
 'use client';
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, Boxes, CheckCircle2, IndianRupee, Landmark, RotateCcw, TrendingUp, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-filter-bar';
 import { apiFetch, formatInrFromPaise } from '@/lib/api-client';
-import { Card } from '@/components/ui/card';
+import { Card, CardHeader } from '@/components/ui/card';
+import { AreaTrendChart, DonutChart } from '@/components/ui/charts';
+import { KpiCard } from '@/components/ui/kpi-card';
+import { PageHeader } from '@/components/ui/page-header';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { formatStatusLabel } from '@/lib/presentation';
@@ -32,6 +35,7 @@ interface AnalyticsResponse {
     stockAgeingMethod?: string;
   };
   channelBreakdown: Array<{ channelCode: string; orderCount: number; salesPaise: string }>;
+  dailyTrend?: Array<{ date: string; salesPaise: string; orderCount: number }>;
   fastMovingSkus: Array<{ sku: string; name: string; qtySold: number; revenuePaise: string }>;
   stockAgeing: { days0to30: number; days31to60: number; days61to90: number; days90Plus: number };
   supplierPerformance: Array<{ supplierName: string; poCount: number; receivedCount: number; totalSpendPaise: string }>;
@@ -93,12 +97,10 @@ function AnalyticsContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-[28px] font-semibold text-[var(--color-foreground)]">Business Analytics</h1>
-        <p className="mt-1 text-[14px] text-[var(--color-muted-foreground)]">
-          Historical COGS profitability, contribution margin, return &amp; RTO rates, inventory valuation, stock ageing, and channel velocity.
-        </p>
-      </div>
+      <PageHeader
+        title="Business Analytics"
+        subtitle="Historical COGS profitability, contribution margin, return & RTO rates, inventory valuation, stock ageing, and channel velocity."
+      />
 
       {error && <ErrorState message={error} onRetry={() => void load()} />}
 
@@ -141,50 +143,31 @@ function AnalyticsContent() {
             {data.summary.estimatedNetProfitNote}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Net Sales (Excl. GST)</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{formatInr(data.summary.netSalesPaise)}</div>
-              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
-                Gross (Incl. GST): {formatInr(data.summary.totalSalesPaise)}
-              </div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Historical COGS</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{formatInr(data.summary.historicalCogsPaise)}</div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Gross Profit (Excl. GST)</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{formatInr(data.summary.grossProfitPaise)}</div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Contribution Margin (Est.)</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{formatInr(data.summary.contributionMarginPaise)}</div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Inventory Valuation</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{formatInr(data.summary.inventoryValuationPaise)}</div>
-              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
-                {locationId ? 'Location-scoped (not channel-filtered)' : 'Org-wide (not channel-filtered)'}
-              </div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Confirmed Settlements</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{formatInr(data.summary.pendingSettlementsPaise)}</div>
-              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
-                Est. unsettled receivables: {formatInr(data.summary.estimatedUnsettledOrderReceivablesPaise ?? '0')}
-              </div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Return Rate</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{data.summary.returnRatePct}%</div>
-              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">Return requests ÷ active orders (incl. partial)</div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">RTO Rate</div>
-              <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{data.summary.rtoRatePct}%</div>
-            </Card>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard label="Net Sales (Excl. GST)" value={formatInr(data.summary.netSalesPaise)} icon={IndianRupee} subtext={`Gross (Incl. GST): ${formatInr(data.summary.totalSalesPaise)}`} />
+            <KpiCard label="Historical COGS" value={formatInr(data.summary.historicalCogsPaise)} icon={Boxes} subtext="From STOCK_ISSUE ledger" />
+            <KpiCard label="Gross Profit (Excl. GST)" value={formatInr(data.summary.grossProfitPaise)} icon={CheckCircle2} tone="success" subtext="Net sales minus COGS" />
+            <KpiCard label="Contribution Margin" value={formatInr(data.summary.contributionMarginPaise)} icon={TrendingUp} tone="info" subtext="After marketplace fees" />
+            <KpiCard label="Inventory Valuation" value={formatInr(data.summary.inventoryValuationPaise)} icon={Boxes} subtext={locationId ? 'Location-scoped' : 'Org-wide'} />
+            <KpiCard label="Confirmed Settlements" value={formatInr(data.summary.pendingSettlementsPaise)} icon={Landmark} subtext={`Unsettled est: ${formatInr(data.summary.estimatedUnsettledOrderReceivablesPaise ?? '0')}`} />
+            <KpiCard label="Return Rate" value={`${String(data.summary.returnRatePct)}%`} icon={RotateCcw} tone="warning" subtext="Returns ÷ active orders" />
+            <KpiCard label="RTO Rate" value={`${String(data.summary.rtoRatePct)}%`} icon={Truck} subtext="Undelivered / RTO share" />
           </div>
+
+          <Card>
+            <CardHeader title="Daily Revenue & Order Trend" description="Historical order volume and revenue trajectory" />
+            <AreaTrendChart
+              data={(data.dailyTrend ?? []).map((d) => ({
+                label: d.date.slice(5),
+                primary: Math.round(Number(d.salesPaise) / 100),
+                secondary: d.orderCount,
+              }))}
+              primaryLabel="Revenue (₹)"
+              secondaryLabel="Orders"
+              formatPrimary={(n) => `₹${n.toLocaleString('en-IN')}`}
+              formatSecondary={(n) => `${String(n)} orders`}
+            />
+          </Card>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card>
@@ -221,13 +204,23 @@ function AnalyticsContent() {
             </Card>
 
             <Card>
-              <h2 className="text-[16px] font-semibold">Stock Ageing (Physical Units)</h2>
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-[8px] border border-[var(--color-border)] p-3"><div className="text-[12px] text-[var(--color-muted-foreground)]">0–30 Days</div><div className="font-mono text-[20px] font-semibold tabular-nums">{data.stockAgeing.days0to30}</div></div>
-                <div className="rounded-[8px] border border-[var(--color-border)] p-3"><div className="text-[12px] text-[var(--color-muted-foreground)]">31–60 Days</div><div className="font-mono text-[20px] font-semibold tabular-nums">{data.stockAgeing.days31to60}</div></div>
-                <div className="rounded-[8px] border border-[var(--color-border)] p-3"><div className="text-[12px] text-[var(--color-muted-foreground)]">61–90 Days</div><div className="font-mono text-[20px] font-semibold tabular-nums">{data.stockAgeing.days61to90}</div></div>
-                <div className="rounded-[8px] border border-[var(--color-border)] p-3"><div className="text-[12px] text-[var(--color-muted-foreground)]">90+ Days</div><div className="font-mono text-[20px] font-semibold tabular-nums">{data.stockAgeing.days90Plus}</div></div>
-              </div>
+              <CardHeader title="Stock Ageing (Physical Units)" description="FIFO inbound layer age distribution" />
+              <DonutChart
+                segments={[
+                  { label: '0–30 Days', value: data.stockAgeing.days0to30 },
+                  { label: '31–60 Days', value: data.stockAgeing.days31to60 },
+                  { label: '61–90 Days', value: data.stockAgeing.days61to90 },
+                  { label: '90+ Days', value: data.stockAgeing.days90Plus },
+                ]}
+                centerValue={String(
+                  data.stockAgeing.days0to30 +
+                    data.stockAgeing.days31to60 +
+                    data.stockAgeing.days61to90 +
+                    data.stockAgeing.days90Plus,
+                )}
+                centerLabel="Units"
+                ariaLabel="Stock ageing distribution"
+              />
             </Card>
           </div>
 

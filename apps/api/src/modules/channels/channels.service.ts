@@ -43,13 +43,14 @@ import {
   reserveOrderItemInTx,
   resolveAuthorizedLocationScope,
 } from '@sidomni/database';
-import { API_ERROR_CODES, hasPermission, sanitizeSpreadsheetCell } from '@sidomni/shared';
+import { API_ERROR_CODES, detectMagicKind, hasPermission, sanitizeSpreadsheetCell } from '@sidomni/shared';
+import * as ExcelJS from 'exceljs';
 import type { PgBoss } from 'pg-boss';
 import { createHash, randomUUID } from 'node:crypto';
 import { QueueService } from '../../common/queue.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthContext } from '../../security/auth.guard';
-import { parseCsvRecords } from '../imports/imports.service';
+import { parseCsvRecords, validateXlsxZipArchive } from '../imports/imports.service';
 
 const SUPPORTED_PLATFORMS = new Set<ChannelPlatform>([
   'SHOPIFY',
@@ -1512,19 +1513,75 @@ export class ChannelsService {
     auth: AuthContext,
     accountId: string,
     input: {
-      importType: 'ORDERS' | 'CATALOGUE' | 'INVENTORY' | 'SHIPMENTS_RETURNS';
+      importType: 'ORDERS' | 'CATALOGUE' | 'SKU_MAPPING' | 'INVENTORY' | 'SHIPMENTS' | 'CANCELLATIONS' | 'RETURNS' | 'SHIPMENTS_RETURNS';
       fileName: string;
-      csvText: string;
+      csvText?: string;
+      base64Data?: string;
     },
   ): Promise<unknown> {
     if (!hasPermission(auth.role, 'order:manage') && !hasPermission(auth.role, 'import:execute')) {
       throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires order:manage or import:execute' });
     }
-    const cleanText = input.csvText.trim();
-    if (!cleanText) {
-      throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Uploaded CSV content is empty' });
+
+    let rows: Array<Record<string, string>> = [];
+    let fileHashInput: Buffer | string;
+
+    if (input.base64Data) {
+      const buffer = Buffer.from(input.base64Data, 'base64');
+      if (buffer.length === 0) {
+        throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Uploaded file is empty' });
+      }
+      if (buffer.length > 5 * 1024 * 1024) {
+        throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'File exceeds 5 MB limit' });
+      }
+      const kind = detectMagicKind(buffer);
+      const lowerName = input.fileName.toLowerCase();
+      if (kind === 'xlsx' || lowerName.endsWith('.xlsx')) {
+        if (kind !== 'xlsx') {
+          throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Invalid XLSX file signature' });
+        }
+        await validateXlsxZipArchive(buffer);
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(buffer as unknown as Parameters<typeof wb.xlsx.load>[0]);
+        const ws = wb.worksheets[0];
+        if (!ws) {
+          throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'XLSX workbook contains no sheets' });
+        }
+        const headers: string[] = [];
+        ws.eachRow((row, rowIdx) => {
+          const vals = (row.values as Array<unknown>)
+            .slice(1)
+            .map((v) => (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v).trim() : ''));
+          if (rowIdx === 1) {
+            headers.push(...vals);
+            return;
+          }
+          if (vals.every((v) => v === '')) return;
+          const rec: Record<string, string> = {};
+          for (let i = 0; i < headers.length; i++) {
+            const h = headers[i];
+            if (h) rec[h] = vals[i] ?? '';
+          }
+          rows.push(rec);
+        });
+        fileHashInput = buffer;
+      } else {
+        const text = buffer.toString('utf8').trim();
+        if (!text) {
+          throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Uploaded CSV content is empty' });
+        }
+        rows = parseCsvRecords(text);
+        fileHashInput = text;
+      }
+    } else {
+      const cleanText = (input.csvText ?? '').trim();
+      if (!cleanText) {
+        throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Uploaded CSV content is empty' });
+      }
+      rows = parseCsvRecords(cleanText);
+      fileHashInput = cleanText;
     }
-    const rows = parseCsvRecords(cleanText);
+
     if (rows.length === 0 || rows.length > 5000) {
       throw new BadRequestException({
         errorCode: API_ERROR_CODES.VALIDATION_ERROR,
@@ -1532,7 +1589,7 @@ export class ChannelsService {
       });
     }
 
-    const fileHash = createHash('sha256').update(`${input.importType}:${cleanText}`).digest('hex');
+    const fileHash = createHash('sha256').update(input.importType).update(':').update(fileHashInput).digest('hex');
 
     return this.prisma.runInTenant(auth.organizationId, async (tx) => {
       const acct = await tx.channelAccount.findFirst({ where: { id: accountId, organizationId: auth.organizationId } });
@@ -1553,8 +1610,22 @@ export class ChannelsService {
 
       for (const [idx, row] of rows.entries()) {
         const rowNum = idx + 2;
-        if (input.importType === 'ORDERS' || input.importType === 'SHIPMENTS_RETURNS') {
-          const parsed = normalizeMeeshoOrderRow(row, rowNum);
+        const isOrderStyle =
+          input.importType === 'ORDERS' ||
+          input.importType === 'SHIPMENTS_RETURNS' ||
+          input.importType === 'SHIPMENTS' ||
+          input.importType === 'CANCELLATIONS' ||
+          input.importType === 'RETURNS';
+        if (isOrderStyle) {
+          const normalizedInput =
+            input.importType === 'SHIPMENTS' && !row['Reason for Credit Entry'] && !row['Status']
+              ? { ...row, 'Reason for Credit Entry': 'SHIPPED' }
+              : input.importType === 'CANCELLATIONS' && !row['Reason for Credit Entry'] && !row['Status']
+                ? { ...row, 'Reason for Credit Entry': 'CANCELLED' }
+                : input.importType === 'RETURNS' && !row['Reason for Credit Entry'] && !row['Status']
+                  ? { ...row, 'Reason for Credit Entry': 'RTO_COMPLETE' }
+                  : row;
+          const parsed = normalizeMeeshoOrderRow(normalizedInput, rowNum);
           if (!parsed.valid || !parsed.order) {
             errors.push({ rowNumber: rowNum, message: parsed.error ?? 'Invalid Meesho order row' });
             continue;
@@ -1668,7 +1739,13 @@ export class ChannelsService {
         let appliedRows = 0;
 
         for (const pr of previewRows) {
-          if (fileImp.importType === 'ORDERS' || fileImp.importType === 'SHIPMENTS_RETURNS') {
+          if (
+            fileImp.importType === 'ORDERS' ||
+            fileImp.importType === 'SHIPMENTS_RETURNS' ||
+            fileImp.importType === 'SHIPMENTS' ||
+            fileImp.importType === 'CANCELLATIONS' ||
+            fileImp.importType === 'RETURNS'
+          ) {
             const normOrder = pr.order as NormalizedChannelOrder;
             const res = await ingestNormalizedChannelOrderInTx(tx, {
               organizationId: auth.organizationId,
@@ -1686,7 +1763,7 @@ export class ChannelsService {
                 message: `Order ${normOrder.externalOrderId} routed to exception queue (unmapped SKU or stock shortage)`,
               });
             }
-          } else if (fileImp.importType === 'CATALOGUE') {
+          } else if (fileImp.importType === 'CATALOGUE' || fileImp.importType === 'SKU_MAPPING') {
             const externalSku = typeof pr.externalSku === 'string' ? pr.externalSku.trim() : '';
             const masterSku = (typeof pr.masterSku === 'string' ? pr.masterSku : externalSku).trim().toUpperCase();
             const catTitle = (typeof pr.title === 'string' ? pr.title : externalSku).slice(0, 255);
@@ -1791,11 +1868,89 @@ export class ChannelsService {
     }
   }
 
+  async getMeeshoTemplate(
+    auth: AuthContext,
+    accountId: string,
+    importType: 'ORDERS' | 'CATALOGUE' | 'SKU_MAPPING' | 'INVENTORY' | 'SHIPMENTS' | 'CANCELLATIONS' | 'RETURNS' | 'SHIPMENTS_RETURNS',
+    format: 'csv' | 'xlsx' = 'csv',
+  ): Promise<{ fileName: string; mimeType: string; csv?: string; base64Data?: string }> {
+    if (!hasPermission(auth.role, 'channel:read')) {
+      throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires channel:read' });
+    }
+    await this.prisma.runInTenant(auth.organizationId, async (tx) => {
+      const acct = await tx.channelAccount.findFirst({ where: { id: accountId, organizationId: auth.organizationId } });
+      if (!acct || acct.platform !== 'MEESHO') {
+        throw new NotFoundException({ errorCode: API_ERROR_CODES.NOT_FOUND, message: 'Meesho channel account not found' });
+      }
+      await this.assertAccountWarehouseAccess(tx, auth, acct.defaultLocationId);
+    });
+
+    const templateMap: Record<string, { headers: string[]; sample: string[] }> = {
+      ORDERS: {
+        headers: ['Sub Order No', 'Order Date', 'SKU', 'Quantity', 'Supplier Listed Price (Incl. GST)', 'Supplier Discounted Price (Incl. GST)', 'Customer State', 'Reason for Credit Entry'],
+        sample: ['MEE-SUB-1001', '2026-12-19', 'SKU-SAMPLE-01', '1', '999.00', '899.00', 'Maharashtra', 'DELIVERED'],
+      },
+      CATALOGUE: {
+        headers: ['SKU', 'Master SKU', 'Product Name', 'Price', 'Stock'],
+        sample: ['MEE-EXT-01', 'SKU-SAMPLE-01', 'Sample Product', '899.00', '25'],
+      },
+      SKU_MAPPING: {
+        headers: ['SKU', 'Master SKU', 'Product Name'],
+        sample: ['MEE-EXT-01', 'SKU-SAMPLE-01', 'Sample Product'],
+      },
+      INVENTORY: {
+        headers: ['SKU', 'Master SKU', 'Available Inventory'],
+        sample: ['MEE-EXT-01', 'SKU-SAMPLE-01', '25'],
+      },
+      SHIPMENTS: {
+        headers: ['Sub Order No', 'Order Date', 'SKU', 'Quantity', 'Supplier Listed Price (Incl. GST)', 'Supplier Discounted Price (Incl. GST)', 'AWB Number', 'Courier Partner', 'Reason for Credit Entry'],
+        sample: ['MEE-SUB-1001', '2026-12-19', 'SKU-SAMPLE-01', '1', '999.00', '899.00', 'AWB123456', 'Delhivery', 'SHIPPED'],
+      },
+      CANCELLATIONS: {
+        headers: ['Sub Order No', 'Order Date', 'SKU', 'Quantity', 'Supplier Listed Price (Incl. GST)', 'Supplier Discounted Price (Incl. GST)', 'Reason for Credit Entry'],
+        sample: ['MEE-SUB-1002', '2026-12-19', 'SKU-SAMPLE-01', '1', '999.00', '899.00', 'CANCELLED'],
+      },
+      RETURNS: {
+        headers: ['Sub Order No', 'Order Date', 'SKU', 'Quantity', 'Supplier Listed Price (Incl. GST)', 'Supplier Discounted Price (Incl. GST)', 'Reason for Credit Entry'],
+        sample: ['MEE-SUB-1003', '2026-12-19', 'SKU-SAMPLE-01', '1', '999.00', '899.00', 'RTO_COMPLETE'],
+      },
+      SHIPMENTS_RETURNS: {
+        headers: ['Sub Order No', 'Order Date', 'SKU', 'Quantity', 'Supplier Listed Price (Incl. GST)', 'Supplier Discounted Price (Incl. GST)', 'AWB Number', 'Courier Partner', 'Reason for Credit Entry'],
+        sample: ['MEE-SUB-1001', '2026-12-19', 'SKU-SAMPLE-01', '1', '999.00', '899.00', 'AWB123456', 'Delhivery', 'SHIPPED'],
+      },
+    };
+    const tpl = templateMap[importType] ?? {
+      headers: ['Sub Order No', 'Order Date', 'SKU', 'Quantity', 'Supplier Listed Price (Incl. GST)', 'Supplier Discounted Price (Incl. GST)'],
+      sample: ['MEE-SUB-1001', '2026-12-19', 'SKU-SAMPLE-01', '1', '999.00', '899.00'],
+    };
+    const baseName = `meesho-${importType.toLowerCase()}-template`;
+
+    if (format === 'xlsx') {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('Meesho Template');
+      ws.addRow(tpl.headers);
+      ws.addRow(tpl.sample.map((v) => sanitizeSpreadsheetCell(v)));
+      const buf = Buffer.from(await wb.xlsx.writeBuffer());
+      return {
+        fileName: `${baseName}.xlsx`,
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        base64Data: buf.toString('base64'),
+      };
+    }
+
+    const csv = [
+      tpl.headers.join(','),
+      tpl.sample.map((v) => sanitizeSpreadsheetCell(v)).join(','),
+    ].join('\n');
+    return { fileName: `${baseName}.csv`, mimeType: 'text/csv', csv };
+  }
+
   async exportMeeshoCsv(
     auth: AuthContext,
     accountId: string,
     exportType: 'inventory' | 'catalogue',
-  ): Promise<{ fileName: string; csv: string }> {
+    format: 'csv' | 'xlsx' = 'csv',
+  ): Promise<{ fileName: string; mimeType?: string; csv?: string; base64Data?: string }> {
     if (!hasPermission(auth.role, 'channel:read')) {
       throw new ForbiddenException({ errorCode: API_ERROR_CODES.FORBIDDEN, message: 'Requires channel:read' });
     }
@@ -1811,31 +1966,50 @@ export class ChannelsService {
         orderBy: { externalSku: 'asc' },
       });
 
+      const slug = acct.accountName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const headers =
+        exportType === 'inventory'
+          ? ['SKU', 'Available Inventory', 'Location']
+          : ['External SKU', 'Master Variant ID', 'External Title', 'Sync Inventory'];
+      const dataRows: string[][] = [];
+
       if (exportType === 'inventory') {
-        const lines = ['SKU,Available Inventory,Location'];
         for (const m of mappings) {
           const ats = acct.defaultLocationId
             ? await computeVariantAvailableToSellInTx(tx, auth.organizationId, m.variantId, acct.defaultLocationId)
             : 0;
-          lines.push(
-            [sanitizeSpreadsheetCell(m.externalSku), String(ats), sanitizeSpreadsheetCell(acct.externalLocationId ?? 'DEFAULT')].join(','),
-          );
+          dataRows.push([
+            sanitizeSpreadsheetCell(m.externalSku),
+            String(ats),
+            sanitizeSpreadsheetCell(acct.externalLocationId ?? 'DEFAULT'),
+          ]);
         }
-        return { fileName: `meesho-inventory-${acct.accountName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, csv: lines.join('\n') };
-      }
-
-      const lines = ['External SKU,Master Variant ID,External Title,Sync Inventory'];
-      for (const m of mappings) {
-        lines.push(
-          [
+      } else {
+        for (const m of mappings) {
+          dataRows.push([
             sanitizeSpreadsheetCell(m.externalSku),
             sanitizeSpreadsheetCell(m.variantId),
             sanitizeSpreadsheetCell(m.externalTitle ?? ''),
             m.syncInventory ? 'YES' : 'NO',
-          ].join(','),
-        );
+          ]);
+        }
       }
-      return { fileName: `meesho-catalogue-${acct.accountName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, csv: lines.join('\n') };
+
+      if (format === 'xlsx') {
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet('Meesho Export');
+        ws.addRow(headers);
+        for (const r of dataRows) ws.addRow(r);
+        const buf = Buffer.from(await wb.xlsx.writeBuffer());
+        return {
+          fileName: `meesho-${exportType}-${slug}.xlsx`,
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          base64Data: buf.toString('base64'),
+        };
+      }
+
+      const lines = [headers.join(','), ...dataRows.map((r) => r.join(','))];
+      return { fileName: `meesho-${exportType}-${slug}.csv`, mimeType: 'text/csv', csv: lines.join('\n') };
     });
   }
 }

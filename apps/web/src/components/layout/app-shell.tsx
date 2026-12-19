@@ -103,6 +103,41 @@ export function AppShell({
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedCollapsed = window.localStorage.getItem('sidomni_sidebar_collapsed');
+      if (savedCollapsed === 'true') setCollapsed(true);
+      const savedGroups = window.localStorage.getItem('sidomni_sidebar_groups');
+      if (savedGroups) {
+        const parsed = JSON.parse(savedGroups) as Record<string, boolean> | null;
+        if (parsed && typeof parsed === 'object') setCollapsedGroups(parsed);
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      setPrefsLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    try {
+      window.localStorage.setItem('sidomni_sidebar_collapsed', String(collapsed));
+    } catch {
+      // Ignore
+    }
+  }, [collapsed, prefsLoaded]);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    try {
+      window.localStorage.setItem('sidomni_sidebar_groups', JSON.stringify(collapsedGroups));
+    } catch {
+      // Ignore
+    }
+  }, [collapsedGroups, prefsLoaded]);
 
   useEffect(() => {
     const activeItem = NAV_ITEMS.find(
@@ -194,6 +229,12 @@ export function AppShell({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
+      } else if (
+        e.key === '/' &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement?.tagName ?? '').toUpperCase())
+      ) {
+        e.preventDefault();
+        setCmdOpen(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -485,7 +526,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
+        <main id="main-content" className="mx-auto w-full max-w-[1680px] flex-1 p-4 sm:p-6">
           {children}
         </main>
       </div>

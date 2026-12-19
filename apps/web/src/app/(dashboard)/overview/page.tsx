@@ -5,13 +5,16 @@ import {
   AlertTriangle,
   ArrowRight,
   Boxes,
+  CheckCircle2,
   IndianRupee,
   PackageCheck,
   Plus,
+  RotateCcw,
   ShoppingCart,
   Store,
   TrendingUp,
   Truck,
+  Wallet,
   Warehouse,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -21,8 +24,13 @@ import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-f
 import { StatusIndicator } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
+import { AreaTrendChart, BarComparisonChart, DonutChart } from '@/components/ui/charts';
+import { KpiCard } from '@/components/ui/kpi-card';
+import { PlatformBadge } from '@/components/ui/marketplace-card';
+import { PageHeader } from '@/components/ui/page-header';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
+import { Tabs } from '@/components/ui/tabs';
 import { apiFetch } from '@/lib/api-client';
 import { formatInrFromPaise, formatStatusLabel, getStatusTone } from '@/lib/presentation';
 import { buildDrilldownHref, buildFilterSearchParams, parseSharedFilters } from '@/lib/url-filters';
@@ -60,10 +68,12 @@ interface OverviewAnalytics {
     grossProfitPaise: string;
     inventoryValuationPaise: string;
     returnRatePct: number;
+    rtoRatePct?: number;
     pendingReturnRequestsCount?: number;
     lowStockCount?: number;
   };
   channelBreakdown: Array<{ channelCode: string; orderCount: number; salesPaise: string }>;
+  dailyTrend?: Array<{ date: string; salesPaise: string; orderCount: number }>;
 }
 
 interface OrderRow {
@@ -81,6 +91,7 @@ interface ChannelAccountRow {
   accountName: string;
   status: string;
   integrationMode?: string;
+  lastSyncedAt?: string | null;
 }
 
 interface WmsSnapshot {
@@ -117,6 +128,7 @@ function OverviewContent() {
   const [channels, setChannels] = useState<ChannelAccountRow[]>([]);
   const [wms, setWms] = useState<WmsSnapshot | null>(null);
   const [locations, setLocations] = useState<LocationOption[]>([]);
+  const [trendMode, setTrendMode] = useState<'revenue' | 'orders'>('revenue');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -156,7 +168,7 @@ function OverviewContent() {
       }
       if (hasPermission(me.role, 'finance:read')) {
         tasks.push(
-          apiFetch<OverviewFinance>(`/finance/overview?page=1&limit=6${querySuffix}`).then((d) => {
+          apiFetch<OverviewFinance>(`/finance/overview?page=1&limit=8${querySuffix}`).then((d) => {
             setFinanceOv(d);
             setOrders(d.salesRegister);
           }),
@@ -164,7 +176,7 @@ function OverviewContent() {
         );
       }
       if (hasPermission(me.role, 'order:read')) {
-        const ordQs = new URLSearchParams({ page: '1', limit: '6' });
+        const ordQs = new URLSearchParams({ page: '1', limit: '8' });
         if (channelFilter) ordQs.set('channelCode', channelFilter);
         if (fromDate) ordQs.set('from', fromDate);
         if (toDate) ordQs.set('to', toDate);
@@ -223,54 +235,70 @@ function OverviewContent() {
   const canPos = role ? hasPermission(role, 'pos:operate') : false;
   const canManageOrders = role ? hasPermission(role, 'order:manage') : false;
 
-  const channelTotalPaise = (analytics?.channelBreakdown ?? []).reduce(
-    (acc, ch) => acc + Math.max(0, Number(ch.salesPaise)),
-    0,
-  );
   const statusEntries = Object.entries(orderSummary).filter(([, count]) => count > 0);
   const totalStatusCount = statusEntries.reduce((acc, [, c]) => acc + c, 0);
 
+  const dailyTrend = analytics?.dailyTrend ?? [];
+  const revenueSpark = dailyTrend.map((d) => Math.round(Number(d.salesPaise) / 100));
+  const orderSpark = dailyTrend.map((d) => d.orderCount);
+
+  const trendChartData = dailyTrend.map((d) => ({
+    label: d.date.slice(5),
+    primary: trendMode === 'revenue' ? Math.round(Number(d.salesPaise) / 100) : d.orderCount,
+    secondary: trendMode === 'revenue' ? d.orderCount : Math.round(Number(d.salesPaise) / 100),
+  }));
+
+  const channelSegments = (analytics?.channelBreakdown ?? []).map((ch) => ({
+    label: formatStatusLabel(ch.channelCode),
+    value: Math.max(0, Math.round(Number(ch.salesPaise) / 100)),
+    formattedValue: formatInrFromPaise(ch.salesPaise),
+  }));
+
+  const statusSegments = statusEntries.map(([st, cnt]) => ({
+    label: formatStatusLabel(st),
+    value: cnt,
+    formattedValue: String(cnt),
+  }));
+
+  const unhealthyChannels = channels.filter((c) => c.status === 'ERROR' || c.status === 'AUTH_REQUIRED');
+
   return (
     <div className="space-y-6">
-      {/* Executive Header & Quick Actions */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="text-[28px] font-semibold leading-[1.2] text-[var(--color-foreground)]">
-            {orgName} — Command Centre
-          </h1>
-          <p className="mt-1 text-[14px] text-[var(--color-muted-foreground)]">
-            Live omnichannel sales, fulfilment queues, inventory valuation, and channel health ({currentFy})
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canManageOrders && (
-            <Link href="/orders/new">
-              <Button size="sm">
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>New Order</span>
-              </Button>
-            </Link>
-          )}
-          {canPos && (
-            <Link href="/pos">
-              <Button size="sm" variant="outline">
-                <Store className="h-4 w-4" aria-hidden="true" />
-                <span>Open POS</span>
-              </Button>
-            </Link>
-          )}
-          {canFinance && (
-            <Link href="/finance">
-              <Button size="sm" variant="outline">
-                <IndianRupee className="h-4 w-4" aria-hidden="true" />
-                <span>Finance &amp; GST</span>
-              </Button>
-            </Link>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title="Executive Command Centre"
+        subtitle={`${orgName} · Real-time omnichannel sales, fulfilment queues, inventory valuation, and channel health (${currentFy})`}
+        badge={<StatusIndicator tone="info" label={orgName} />}
+        actions={
+          <>
+            {canManageOrders && (
+              <Link href="/orders/new">
+                <Button size="sm">
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>New Order</span>
+                </Button>
+              </Link>
+            )}
+            {canPos && (
+              <Link href="/pos">
+                <Button size="sm" variant="outline">
+                  <Store className="h-4 w-4" aria-hidden="true" />
+                  <span>Open POS</span>
+                </Button>
+              </Link>
+            )}
+            {canFinance && (
+              <Link href={buildDrilldownHref('/finance', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}>
+                <Button size="sm" variant="outline">
+                  <IndianRupee className="h-4 w-4" aria-hidden="true" />
+                  <span>Finance &amp; GST</span>
+                </Button>
+              </Link>
+            )}
+          </>
+        }
+      />
 
-      {/* Filters Bar */}
+      {/* Global Context Filters */}
       <Card className="p-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div>
@@ -317,7 +345,7 @@ function OverviewContent() {
               type="button"
               variant="outline"
               size="sm"
-              className="w-full"
+              className="w-full justify-center"
               onClick={() => router.replace(pathname, { scroll: false })}
             >
               Reset Filters
@@ -337,194 +365,247 @@ function OverviewContent() {
         })()}
       </Card>
 
-      {/* Primary KPI Cards */}
+      {/* Primary KPI Strip */}
       {canFinance && financeOv && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <Link href={buildDrilldownHref('/finance', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
-            <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Gross Sales (Incl. GST)</p>
-              <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
-                {formatInrFromPaise(financeOv.summary.grossSalesPaise)}
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
-                Taxable: {formatInrFromPaise(financeOv.summary.taxableSalesPaise)} · GST: {formatInrFromPaise(financeOv.summary.gstTaxPaise)}
-              </p>
-            </Card>
-          </Link>
-
-          <Link href={buildDrilldownHref('/analytics', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
-            <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Gross Profit (Excl. GST)</p>
-              <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
-                {formatInrFromPaise(analytics?.summary.grossProfitPaise)}
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
-                Net Sales: {formatInrFromPaise(analytics?.summary.netSalesPaise)} · COGS adj.
-              </p>
-            </Card>
-          </Link>
-
-          <Link href={buildDrilldownHref('/orders', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
-            <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Order Volume</p>
-              <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
-                {totalStatusCount || financeOv.summary.totalOrders}
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
-                Return rate {analytics?.summary.returnRatePct ?? 0}% (returns ÷ active orders, incl. partial)
-              </p>
-            </Card>
-          </Link>
-
-          <Link href={buildDrilldownHref('/inventory', { locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
-            <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Inventory Valuation</p>
-              <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
-                {formatInrFromPaise(analytics?.summary.inventoryValuationPaise)}
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
-                {locationFilter ? 'Location weighted avg (not channel-filtered)' : 'Org-wide weighted avg (not channel-filtered)'}
-              </p>
-            </Card>
-          </Link>
-
-          <Link href={buildDrilldownHref('/finance', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
-            <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Est. Unsettled Receivables</p>
-              <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
-                {formatInrFromPaise(financeOv.summary.estimatedUnsettledOrderReceivablesPaise ?? financeOv.summary.marketplaceSettlementReceivablesPaise)}
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
-                Confirmed settlements: {formatInrFromPaise(financeOv.summary.confirmedSettlementReceivablesPaise)}
-              </p>
-            </Card>
-          </Link>
-
-          <Link href={buildDrilldownHref('/purchasing', { locationId: locationFilter })} className="block rounded-[12px] transition-shadow hover:shadow-sm">
-            <Card className="h-full">
-              <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Supplier Payables</p>
-              <p className="mt-2 font-mono text-[22px] font-semibold tabular-nums">
-                {formatInrFromPaise(financeOv.summary.supplierPayablesPaise)}
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--color-muted-foreground)]">
-                {locationFilter ? 'Location open vendor balances' : 'Org-wide open vendor balances (not channel-filtered)'}
-              </p>
-            </Card>
-          </Link>
+          <KpiCard
+            label="Gross Sales (Incl. GST)"
+            value={formatInrFromPaise(financeOv.summary.grossSalesPaise)}
+            icon={IndianRupee}
+            sparkline={revenueSpark}
+            subtext={`Taxable ${formatInrFromPaise(financeOv.summary.taxableSalesPaise)}`}
+            href={buildDrilldownHref('/finance', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}
+            actionLabel="Open Finance & GST"
+          />
+          <KpiCard
+            label="Net Sales (Excl. GST)"
+            value={formatInrFromPaise(analytics?.summary.netSalesPaise)}
+            icon={TrendingUp}
+            subtext={`GST ${formatInrFromPaise(financeOv.summary.gstTaxPaise)}`}
+            href={buildDrilldownHref('/analytics', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}
+            actionLabel="Open Analytics"
+          />
+          <KpiCard
+            label="Gross Profit"
+            value={formatInrFromPaise(analytics?.summary.grossProfitPaise)}
+            icon={CheckCircle2}
+            tone="success"
+            subtext="Net sales minus COGS"
+            href={buildDrilldownHref('/analytics', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}
+            actionLabel="Open Profit Analytics"
+          />
+          <KpiCard
+            label="Total Orders"
+            value={String(totalStatusCount || financeOv.summary.totalOrders)}
+            icon={ShoppingCart}
+            sparkline={orderSpark}
+            subtext={`Return rate ${String(analytics?.summary.returnRatePct ?? 0)}%`}
+            href={buildDrilldownHref('/orders', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}
+            actionLabel="View Orders"
+          />
+          <KpiCard
+            label="Inventory Valuation"
+            value={formatInrFromPaise(analytics?.summary.inventoryValuationPaise)}
+            icon={Boxes}
+            tone="info"
+            subtext={locationFilter ? 'Selected location' : 'Org-wide weighted avg'}
+            href={buildDrilldownHref('/inventory', { locationId: locationFilter })}
+            actionLabel="Open Inventory"
+          />
+          <KpiCard
+            label="Marketplace Receivables"
+            value={formatInrFromPaise(financeOv.summary.estimatedUnsettledOrderReceivablesPaise ?? financeOv.summary.marketplaceSettlementReceivablesPaise)}
+            icon={Wallet}
+            tone="warning"
+            subtext={`Confirmed ${formatInrFromPaise(financeOv.summary.confirmedSettlementReceivablesPaise)}`}
+            href={buildDrilldownHref('/finance', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}
+            actionLabel="View Receivables"
+          />
         </div>
       )}
 
-      {/* Charts & Distribution Row */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="min-w-0">
+      {/* Interactive Analytics Row */}
+      <div className="grid gap-6 xl:grid-cols-12">
+        <Card className="min-w-0 xl:col-span-7">
           <CardHeader
-            title="Channel-Wise Taxable Sales (Excl. GST)"
-            description="Taxable revenue before GST & returns from authorized orders — click a channel to filter Orders"
+            title="Revenue & Order Trend"
+            description="Daily sales and order volume from live authorized orders"
             action={
-              <Link href={buildDrilldownHref('/analytics', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })} className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--color-primary)] hover:underline">
+              <Tabs
+                ariaLabel="Trend metric"
+                activeId={trendMode}
+                onChange={(id) => setTrendMode(id as 'revenue' | 'orders')}
+                tabs={[
+                  { id: 'revenue', label: 'Revenue' },
+                  { id: 'orders', label: 'Orders' },
+                ]}
+              />
+            }
+          />
+          <AreaTrendChart
+            data={trendChartData}
+            primaryLabel={trendMode === 'revenue' ? 'Revenue (₹)' : 'Orders'}
+            secondaryLabel={trendMode === 'revenue' ? 'Orders' : 'Revenue (₹)'}
+            formatPrimary={(n) => (trendMode === 'revenue' ? `₹${n.toLocaleString('en-IN')}` : String(n))}
+            formatSecondary={(n) => (trendMode === 'revenue' ? `${String(n)} orders` : `₹${n.toLocaleString('en-IN')}`)}
+          />
+        </Card>
+
+        <Card className="min-w-0 xl:col-span-5">
+          <CardHeader
+            title="Marketplace & Channel Distribution"
+            description="Taxable sales share by channel"
+            action={
+              <Link
+                href={buildDrilldownHref('/analytics', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}
+                className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--color-primary)] hover:underline"
+              >
                 Analytics <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             }
           />
-          {(analytics?.channelBreakdown ?? []).length === 0 ? (
-            <EmptyState title="No channel sales in range" description="Adjust filters or record orders to view channel breakdown." />
-          ) : (
-            <div className="space-y-3">
-              {(analytics?.channelBreakdown ?? []).map((ch) => {
-                const val = Math.max(0, Number(ch.salesPaise));
-                const pct = channelTotalPaise > 0 ? Math.round((val / channelTotalPaise) * 100) : 0;
-                return (
-                  <Link
-                    key={ch.channelCode}
-                    href={buildDrilldownHref('/orders', { channelCode: ch.channelCode, from: fromDate, to: toDate, locationId: locationFilter })}
-                    className="block rounded-[8px] p-1.5 transition-colors hover:bg-[var(--color-surface-secondary)]"
-                  >
-                    <div className="flex items-center justify-between text-[13px]">
-                      <span className="font-medium">
-                        {formatStatusLabel(ch.channelCode)} ({ch.orderCount} order{ch.orderCount === 1 ? '' : 's'})
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {formatInrFromPaise(ch.salesPaise)} · {pct}%
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-[6px] bg-[var(--color-surface-secondary)]">
-                      <div className="h-full rounded-[6px] bg-[var(--color-primary)]" style={{ width: `${String(pct)}%` }} />
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
+          <DonutChart
+            segments={channelSegments}
+            centerValue={formatInrFromPaise(analytics?.summary.netSalesPaise)}
+            centerLabel="Net Sales"
+            ariaLabel="Channel sales distribution"
+          />
+        </Card>
+      </div>
+
+      {/* Order Status, Returns/RTO, Inventory & Queues */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="min-w-0">
+          <CardHeader
+            title="Order Status Breakdown"
+            description="Distribution across lifecycle states"
+            action={
+              canOrders ? (
+                <Link
+                  href={buildDrilldownHref('/orders', { from: fromDate, to: toDate, channelCode: channelFilter, locationId: locationFilter })}
+                  className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--color-primary)] hover:underline"
+                >
+                  Orders <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              ) : undefined
+            }
+          />
+          <DonutChart
+            segments={statusSegments}
+            centerValue={String(totalStatusCount)}
+            centerLabel="Total Orders"
+            ariaLabel="Order status distribution"
+          />
         </Card>
 
         <Card className="min-w-0">
           <CardHeader
-            title="Order Fulfilment & Warehouse Queues"
-            description="Live order status breakdown and active WMS tasks"
+            title="Returns, RTO & Stock Health"
+            description="Return/RTO rates and inventory thresholds"
+            action={
+              <Link href="/orders/returns" className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--color-primary)] hover:underline">
+                Returns <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            }
+          />
+          <BarComparisonChart
+            items={[
+              {
+                label: 'Return Rate',
+                value: analytics?.summary.returnRatePct ?? 0,
+                formattedValue: `${String(analytics?.summary.returnRatePct ?? 0)}%`,
+                sublabel: 'incl. partial',
+              },
+              {
+                label: 'RTO Rate',
+                value: analytics?.summary.rtoRatePct ?? 0,
+                formattedValue: `${String(analytics?.summary.rtoRatePct ?? 0)}%`,
+              },
+              {
+                label: 'Pending Return Requests',
+                value: analytics?.summary.pendingReturnRequestsCount ?? 0,
+                formattedValue: String(analytics?.summary.pendingReturnRequestsCount ?? 0),
+              },
+              {
+                label: 'Low-Stock SKUs',
+                value: analytics?.summary.lowStockCount ?? 0,
+                formattedValue: String(analytics?.summary.lowStockCount ?? 0),
+              },
+            ]}
+          />
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader
+            title="Fulfilment & Warehouse Queues"
+            description="Live WMS & purchasing exceptions"
             action={
               <Link href="/wms" className="inline-flex items-center gap-1 text-[13px] font-medium text-[var(--color-primary)] hover:underline">
                 Open WMS <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             }
           />
-          <div className="space-y-4">
-            {statusEntries.length > 0 && (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {statusEntries.map(([st, cnt]) => (
-                  <Link
-                    key={st}
-                    href={buildDrilldownHref('/orders', { status: st, channelCode: channelFilter, from: fromDate, to: toDate, locationId: locationFilter })}
-                    className="flex items-center justify-between rounded-[8px] border border-[var(--color-border)] px-3 py-2 text-[12px] hover:bg-[var(--color-surface-secondary)]"
-                  >
-                    <span className="truncate font-medium">{formatStatusLabel(st)}</span>
-                    <span className="font-mono font-semibold tabular-nums">{cnt}</span>
-                  </Link>
-                ))}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Link href="/wms" className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 p-3 hover:border-[var(--color-primary)]/40">
+              <div className="flex items-center gap-1.5 text-[12px] text-[var(--color-muted-foreground)]">
+                <PackageCheck className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />
+                <span>Picking Queue</span>
               </div>
-            )}
-
-            {wms && (
-              <div className="grid grid-cols-2 gap-2 border-t border-[var(--color-border)] pt-3 sm:grid-cols-4">
-                <Link href="/wms" className="rounded-[8px] bg-[var(--color-surface-secondary)] p-2.5 hover:opacity-90">
-                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-muted-foreground)]">
-                    <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Picking Queue</span>
-                  </div>
-                  <div className="mt-1 font-mono text-[18px] font-semibold tabular-nums">{wms.pickingQueueOrders}</div>
-                </Link>
-                <Link href="/wms" className="rounded-[8px] bg-[var(--color-surface-secondary)] p-2.5 hover:opacity-90">
-                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-muted-foreground)]">
-                    <Warehouse className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Pick Lists</span>
-                  </div>
-                  <div className="mt-1 font-mono text-[18px] font-semibold tabular-nums">{wms.openPickLists}</div>
-                </Link>
-                <Link href="/purchasing" className="rounded-[8px] bg-[var(--color-surface-secondary)] p-2.5 hover:opacity-90">
-                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-muted-foreground)]">
-                    <Truck className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>QC Pending GRN</span>
-                  </div>
-                  <div className="mt-1 font-mono text-[18px] font-semibold tabular-nums">{wms.qcPendingGrns}</div>
-                </Link>
-                <Link href="/inventory" className="rounded-[8px] bg-[var(--color-surface-secondary)] p-2.5 hover:opacity-90">
-                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-muted-foreground)]">
-                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Low-Stock SKUs</span>
-                  </div>
-                  <div className="mt-1 font-mono text-[18px] font-semibold tabular-nums">{analytics?.summary.lowStockCount ?? 0}</div>
-                </Link>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{wms?.pickingQueueOrders ?? 0}</div>
+            </Link>
+            <Link href="/wms" className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 p-3 hover:border-[var(--color-primary)]/40">
+              <div className="flex items-center gap-1.5 text-[12px] text-[var(--color-muted-foreground)]">
+                <Warehouse className="h-3.5 w-3.5 text-[var(--color-primary)]" aria-hidden="true" />
+                <span>Open Pick Lists</span>
               </div>
-            )}
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{wms?.openPickLists ?? 0}</div>
+            </Link>
+            <Link href="/purchasing" className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 p-3 hover:border-[var(--color-primary)]/40">
+              <div className="flex items-center gap-1.5 text-[12px] text-[var(--color-muted-foreground)]">
+                <Truck className="h-3.5 w-3.5 text-[var(--color-warning)]" aria-hidden="true" />
+                <span>QC Pending GRN</span>
+              </div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{wms?.qcPendingGrns ?? 0}</div>
+            </Link>
+            <Link href="/inventory" className="rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 p-3 hover:border-[var(--color-primary)]/40">
+              <div className="flex items-center gap-1.5 text-[12px] text-[var(--color-muted-foreground)]">
+                <AlertTriangle className="h-3.5 w-3.5 text-[var(--color-error)]" aria-hidden="true" />
+                <span>Damaged Units</span>
+              </div>
+              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{wms?.damagedUnits ?? 0}</div>
+            </Link>
           </div>
+          {(unhealthyChannels.length > 0 || (analytics?.summary.pendingReturnRequestsCount ?? 0) > 0) && (
+            <div className="mt-3 rounded-[8px] border border-[var(--color-warning)]/30 bg-[var(--color-warning-bg)] p-2.5 text-[12px] text-[var(--color-warning)]">
+              <p className="font-semibold">Actionable Exceptions</p>
+              <ul className="mt-1 space-y-0.5">
+                {unhealthyChannels.map((c) => (
+                  <li key={c.id}>
+                    <Link href="/channels" className="underline">
+                      {c.accountName} ({formatStatusLabel(c.platform)}) — {formatStatusLabel(c.status)}
+                    </Link>
+                  </li>
+                ))}
+                {(analytics?.summary.pendingReturnRequestsCount ?? 0) > 0 && (
+                  <li>
+                    <Link href="/orders/returns" className="inline-flex items-center gap-1 underline">
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      {analytics?.summary.pendingReturnRequestsCount} pending return/refund request(s)
+                    </Link>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
         </Card>
       </div>
 
-      {/* Recent Orders & Sales Channels */}
+      {/* Operational Section: Recent Orders & Marketplace Health */}
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="min-w-0 lg:col-span-2">
           <CardHeader
             title="Recent Orders"
-            description="Latest authorized orders across channels"
+            description="Latest authorized orders across all channels"
             action={
               canOrders ? (
                 <Link
@@ -555,11 +636,13 @@ function OverviewContent() {
                 {orders.slice(0, 6).map((o) => (
                   <tr key={o.id}>
                     <TableCell mono>
-                      <Link href={`/orders/${o.id}`} className="text-[var(--color-primary)] hover:underline">
+                      <Link href={`/orders/${o.id}`} className="font-medium text-[var(--color-primary)] hover:underline">
                         {o.orderNumber}
                       </Link>
                     </TableCell>
-                    <TableCell>{formatStatusLabel(o.channelCode)}</TableCell>
+                    <TableCell>
+                      <PlatformBadge platform={o.channelCode} />
+                    </TableCell>
                     <TableCell>
                       <StatusIndicator tone={getStatusTone(o.status)} label={formatStatusLabel(o.status)} />
                     </TableCell>
@@ -591,20 +674,20 @@ function OverviewContent() {
           {channels.length === 0 ? (
             <EmptyState
               title="No channels connected"
-              description="Connect Amazon, Flipkart, Shopify, WooCommerce, or use CSV workflows in Channels."
+              description="Connect Amazon, Flipkart, Shopify, WooCommerce, or use CSV/XLSX workflows in Channels."
             />
           ) : (
             <ul className="space-y-2.5">
               {channels.slice(0, 6).map((ch) => (
                 <li
                   key={ch.id}
-                  className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--color-border)] px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--color-border)] px-3 py-2.5"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-1">
+                    <PlatformBadge platform={ch.platform} />
                     <p className="truncate text-[13px] font-medium text-[var(--color-foreground)]">{ch.accountName}</p>
-                    <p className="text-[12px] text-[var(--color-muted-foreground)]">
-                      {formatStatusLabel(ch.platform)}
-                      {ch.integrationMode === 'FILE_BASED' ? ' · CSV/XLSX' : ''}
+                    <p className="text-[11px] text-[var(--color-muted-foreground)]">
+                      {ch.integrationMode === 'FILE_BASED' ? 'File-Based (CSV/XLSX)' : 'API Integration'}
                     </p>
                   </div>
                   <StatusIndicator tone={getStatusTone(ch.status)} label={formatStatusLabel(ch.status)} />
@@ -619,8 +702,8 @@ function OverviewContent() {
             <Link href="/inventory" className="inline-flex items-center gap-1 text-[var(--color-primary)] hover:underline">
               <ShoppingCart className="h-3.5 w-3.5" aria-hidden="true" /> Inventory
             </Link>
-            <Link href="/analytics" className="inline-flex items-center gap-1 text-[var(--color-primary)] hover:underline">
-              <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" /> Analytics
+            <Link href="/finance" className="inline-flex items-center gap-1 text-[var(--color-primary)] hover:underline">
+              <IndianRupee className="h-3.5 w-3.5" aria-hidden="true" /> Finance
             </Link>
           </div>
         </Card>

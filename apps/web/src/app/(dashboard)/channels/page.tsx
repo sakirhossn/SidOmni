@@ -1,6 +1,7 @@
 'use client';
 
 import { CheckCircle2, Download, Edit3, FileSpreadsheet, Globe, KeyRound, Plus, RefreshCw, RotateCcw, Settings2, ShieldAlert, Trash2, Upload } from 'lucide-react';
+import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import { StatusIndicator, type StatusTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -233,9 +234,11 @@ export default function ChannelsPage() {
 
   // Meesho file-based import state
   const [meeshoImports, setMeeshoImports] = useState<MeeshoFileImportRecord[]>([]);
-  const [meeshoImportType, setMeeshoImportType] = useState<'ORDERS' | 'CATALOGUE' | 'SHIPMENTS_RETURNS'>('ORDERS');
+  const [meeshoImportType, setMeeshoImportType] = useState<
+    'ORDERS' | 'CATALOGUE' | 'SKU_MAPPING' | 'INVENTORY' | 'SHIPMENTS' | 'CANCELLATIONS' | 'RETURNS' | 'SHIPMENTS_RETURNS'
+  >('ORDERS');
   const [meeshoFileName, setMeeshoFileName] = useState('');
-  const [meeshoCsvText, setMeeshoCsvText] = useState('');
+  const [meeshoFileBase64, setMeeshoFileBase64] = useState('');
   const [meeshoPreview, setMeeshoPreview] = useState<MeeshoFileImportRecord | null>(null);
 
   // SKU mapping form
@@ -474,8 +477,17 @@ export default function ChannelsPage() {
                       </div>
 
                       <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3">
-                        <Button size="sm" variant={selectedAccountId === acct.id ? 'primary' : 'secondary'} onClick={() => setSelectedAccountId(acct.id)}>
-                          {selectedAccountId === acct.id ? 'Selected' : 'Select'}
+                        <Button
+                          size="sm"
+                          variant={selectedAccountId === acct.id ? 'primary' : isFileBased ? 'primary' : 'secondary'}
+                          onClick={() => {
+                            setSelectedAccountId(acct.id);
+                            if (isFileBased) {
+                              document.getElementById('meesho-file-hub')?.scrollIntoView({ behavior: 'smooth' });
+                            }
+                          }}
+                        >
+                          {isFileBased ? 'Import & Export Files' : selectedAccountId === acct.id ? 'Selected' : 'Select'}
                         </Button>
                         {canEditCredentials && (
                           <Button
@@ -1049,12 +1061,12 @@ export default function ChannelsPage() {
       </div>
 
       {selectedAccount?.platform === 'MEESHO' && (
-        <Card>
+        <Card id="meesho-file-hub">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <FileSpreadsheet className="h-4 w-4 text-[var(--color-primary)]" aria-hidden="true" />
               <h2 className="text-[16px] font-semibold">
-                Meesho File-Based Operations — {selectedAccount.accountName}
+                Meesho CSV / XLSX Import &amp; Export Hub — {selectedAccount.accountName}
               </h2>
               <StatusIndicator
                 tone={accountStatusTone(selectedAccount.status)}
@@ -1062,6 +1074,43 @@ export default function ChannelsPage() {
               />
             </div>
             <div className="flex flex-wrap gap-2">
+              <Link href="/finance?channelCode=MEESHO">
+                <Button size="sm" variant="outline">
+                  Settlement Reconciliation →
+                </Button>
+              </Link>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={isBusy}
+                onClick={() =>
+                  void runAction(
+                    'meesho-exp-inv-xlsx',
+                    async () => {
+                      const res = await apiFetch<{ fileName: string; base64Data?: string; mimeType?: string }>(
+                        `/channels/accounts/${selectedAccount.id}/meesho/export?type=inventory&format=xlsx`,
+                      );
+                      if (!res.base64Data) throw new Error('Missing XLSX payload');
+                      const bin = atob(res.base64Data);
+                      const bytes = new Uint8Array(bin.length);
+                      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                      const blob = new Blob([bytes], {
+                        type: res.mimeType ?? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = res.fileName;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    },
+                    'Exported Meesho inventory XLSX.',
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Export Inventory XLSX</span>
+              </Button>
               <Button
                 size="sm"
                 variant="secondary"
@@ -1070,10 +1119,10 @@ export default function ChannelsPage() {
                   void runAction(
                     'meesho-exp-inv',
                     async () => {
-                      const res = await apiFetch<{ fileName: string; csv: string }>(
-                        `/channels/accounts/${selectedAccount.id}/meesho/export?type=inventory`,
+                      const res = await apiFetch<{ fileName: string; csv?: string }>(
+                        `/channels/accounts/${selectedAccount.id}/meesho/export?type=inventory&format=csv`,
                       );
-                      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8' });
+                      const blob = new Blob([res.csv ?? ''], { type: 'text/csv;charset=utf-8' });
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement('a');
                       a.href = url;
@@ -1096,10 +1145,10 @@ export default function ChannelsPage() {
                   void runAction(
                     'meesho-exp-cat',
                     async () => {
-                      const res = await apiFetch<{ fileName: string; csv: string }>(
-                        `/channels/accounts/${selectedAccount.id}/meesho/export?type=catalogue`,
+                      const res = await apiFetch<{ fileName: string; csv?: string }>(
+                        `/channels/accounts/${selectedAccount.id}/meesho/export?type=catalogue&format=csv`,
                       );
-                      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8' });
+                      const blob = new Blob([res.csv ?? ''], { type: 'text/csv;charset=utf-8' });
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement('a');
                       a.href = url;
@@ -1117,9 +1166,74 @@ export default function ChannelsPage() {
             </div>
           </div>
 
-          <p className="mb-3 text-[12px] text-[var(--color-muted-foreground)]">
-            Meesho operates via structured CSV/Excel files exported from the official Meesho Supplier Panel (no automated portal scraping or unauthorized API calls).
-          </p>
+          <div className="mb-4 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 p-3 text-[12px] text-[var(--color-muted-foreground)]">
+            <p className="font-medium text-[var(--color-foreground)]">Supplier Panel Export Instructions</p>
+            <p className="mt-0.5">
+              Download the official CSV or Excel (.xlsx) sheet from Meesho Supplier Panel (Orders, Inventory, Returns, or Payments) — no automated portal scraping is used. You can also download a compatible template below before uploading.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBusy}
+                onClick={() =>
+                  void runAction(
+                    'meesho-tpl-csv',
+                    async () => {
+                      const res = await apiFetch<{ fileName: string; csv?: string }>(
+                        `/channels/accounts/${selectedAccount.id}/meesho/template?importType=${meeshoImportType}&format=csv`,
+                      );
+                      const blob = new Blob([res.csv ?? ''], { type: 'text/csv;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = res.fileName;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    },
+                    `Downloaded ${meeshoImportType} CSV template.`,
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Download CSV Template</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBusy}
+                onClick={() =>
+                  void runAction(
+                    'meesho-tpl-xlsx',
+                    async () => {
+                      const res = await apiFetch<{ fileName: string; base64Data?: string; mimeType?: string }>(
+                        `/channels/accounts/${selectedAccount.id}/meesho/template?importType=${meeshoImportType}&format=xlsx`,
+                      );
+                      if (!res.base64Data) throw new Error('Missing XLSX template');
+                      const bin = atob(res.base64Data);
+                      const bytes = new Uint8Array(bin.length);
+                      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                      const blob = new Blob([bytes], {
+                        type: res.mimeType ?? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = res.fileName;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    },
+                    `Downloaded ${meeshoImportType} XLSX template.`,
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Download XLSX Template</span>
+              </Button>
+            </div>
+          </div>
 
           {canManageOrders && (
             <form
@@ -1136,7 +1250,7 @@ export default function ChannelsPage() {
                         body: JSON.stringify({
                           importType: meeshoImportType,
                           fileName: meeshoFileName || 'meesho-upload.csv',
-                          csvText: meeshoCsvText,
+                          base64Data: meeshoFileBase64,
                         }),
                       },
                     );
@@ -1151,31 +1265,55 @@ export default function ChannelsPage() {
                 <select
                   id="meesho-imp-type"
                   value={meeshoImportType}
-                  onChange={(e) => setMeeshoImportType(e.target.value as 'ORDERS' | 'CATALOGUE' | 'SHIPMENTS_RETURNS')}
+                  onChange={(e) =>
+                    setMeeshoImportType(
+                      e.target.value as
+                        | 'ORDERS'
+                        | 'CATALOGUE'
+                        | 'SKU_MAPPING'
+                        | 'INVENTORY'
+                        | 'SHIPMENTS'
+                        | 'CANCELLATIONS'
+                        | 'RETURNS'
+                        | 'SHIPMENTS_RETURNS',
+                    )
+                  }
                   className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px]"
                 >
-                  <option value="ORDERS">Orders CSV</option>
-                  <option value="CATALOGUE">Catalogue / SKU Mapping CSV</option>
-                  <option value="SHIPMENTS_RETURNS">Shipments / Cancellations / Returns CSV</option>
+                  <option value="ORDERS">Orders (CSV / XLSX)</option>
+                  <option value="CATALOGUE">Catalogue (CSV / XLSX)</option>
+                  <option value="SKU_MAPPING">SKU Mapping (CSV / XLSX)</option>
+                  <option value="INVENTORY">Inventory (CSV / XLSX)</option>
+                  <option value="SHIPMENTS">Shipments (CSV / XLSX)</option>
+                  <option value="CANCELLATIONS">Cancellations (CSV / XLSX)</option>
+                  <option value="RETURNS">Returns &amp; RTO (CSV / XLSX)</option>
+                  <option value="SHIPMENTS_RETURNS">Combined Shipments / Returns</option>
                 </select>
               </div>
               <div className="md:col-span-2">
-                <label htmlFor="meesho-file" className="mb-1 block text-[12px] font-medium">Upload Meesho CSV</label>
+                <label htmlFor="meesho-file" className="mb-1 block text-[12px] font-medium">Upload Meesho CSV or XLSX</label>
                 <input
                   id="meesho-file"
                   type="file"
-                  accept=".csv,text/csv"
+                  accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (!f) return;
                     setMeeshoFileName(f.name);
-                    void f.text().then((txt) => setMeeshoCsvText(txt));
+                    void f.arrayBuffer().then((buf) => {
+                      const bytes = new Uint8Array(buf);
+                      let bin = '';
+                      for (const b of bytes) {
+                        bin += String.fromCharCode(b);
+                      }
+                      setMeeshoFileBase64(btoa(bin));
+                    });
                   }}
                   className="min-h-[40px] w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-[13px]"
                 />
               </div>
               <div className="flex gap-2">
-                <Button type="submit" disabled={isBusy || !meeshoCsvText.trim()}>
+                <Button type="submit" disabled={isBusy || !meeshoFileBase64}>
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Preview Import</span>
                 </Button>
@@ -1192,7 +1330,7 @@ export default function ChannelsPage() {
                             { method: 'POST', body: JSON.stringify({}) },
                           );
                           setMeeshoPreview(null);
-                          setMeeshoCsvText('');
+                          setMeeshoFileBase64('');
                         },
                         'Meesho file import applied.',
                       )

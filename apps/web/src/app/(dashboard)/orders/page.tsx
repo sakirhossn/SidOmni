@@ -1,7 +1,7 @@
 'use client';
 
 import { formatInrFromPaise } from '@sidomni/shared';
-import { Plus, Upload } from 'lucide-react';
+import { CheckCircle2, Clock, PackageCheck, Plus, ShoppingCart, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
@@ -10,6 +10,10 @@ import { StatusIndicator, type StatusTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
+import { Drawer } from '@/components/ui/drawer';
+import { KpiCard } from '@/components/ui/kpi-card';
+import { PlatformBadge } from '@/components/ui/marketplace-card';
+import { PageHeader } from '@/components/ui/page-header';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch } from '@/lib/api-client';
@@ -65,6 +69,7 @@ function OrdersDashboardContent() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [quickOrder, setQuickOrder] = useState<OrderSummaryRow | null>(null);
 
   useEffect(() => {
     setSearchDraft(filters.q);
@@ -231,49 +236,57 @@ function OrdersDashboardContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[28px] font-semibold text-[var(--color-foreground)]">Orders</h1>
-          <p className="mt-1 text-[14px] text-[var(--color-muted-foreground)]">
-            Unified order management across manual, retail, wholesale, website, and marketplace channels.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setImportOpen(true)}>
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            <span>Bulk Import CSV</span>
-          </Button>
-          <Link
-            href="/orders/new"
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] bg-[var(--color-primary)] px-4 text-[14px] font-medium text-[var(--color-primary-foreground)] hover:bg-[var(--color-primary-hover)]"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>New Order</span>
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Orders"
+        subtitle="Unified order processing across manual, retail POS, wholesale, website, and marketplace channels."
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
+              <Upload className="h-4 w-4" aria-hidden="true" />
+              <span>Bulk Import CSV</span>
+            </Button>
+            <Link href="/orders/new">
+              <Button size="sm">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>New Order</span>
+              </Button>
+            </Link>
+          </>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Total Orders</p>
-          <p className="mt-1 text-[28px] font-semibold tabular-nums">{total}</p>
-          <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Matching current filter</p>
-        </Card>
-        <Card>
-          <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Draft &amp; Confirmed</p>
-          <p className="mt-1 text-[28px] font-semibold tabular-nums">{pendingCount}</p>
-          <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Awaiting warehouse allocation</p>
-        </Card>
-        <Card>
-          <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Allocated &amp; Partial</p>
-          <p className="mt-1 text-[28px] font-semibold tabular-nums">{activeFulfilment}</p>
-          <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Stock reserved for dispatch</p>
-        </Card>
-        <Card>
-          <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Shipped &amp; Delivered</p>
-          <p className="mt-1 text-[28px] font-semibold tabular-nums">{completedCount}</p>
-          <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Fulfilled orders</p>
-        </Card>
+        <KpiCard label="Total Orders" value={String(total)} icon={ShoppingCart} subtext="Matching current filter" />
+        <KpiCard label="Draft & Confirmed" value={String(pendingCount)} icon={Clock} tone="warning" subtext="Awaiting allocation" />
+        <KpiCard label="Allocated & Partial" value={String(activeFulfilment)} icon={PackageCheck} tone="info" subtext="Reserved for dispatch" />
+        <KpiCard label="Shipped & Delivered" value={String(completedCount)} icon={CheckCircle2} tone="success" subtext="Fulfilled orders" />
+      </div>
+
+      {/* Saved Quick Filter Presets */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Saved views:</span>
+        {[
+          { label: 'All Orders', status: '' },
+          { label: 'Awaiting Confirmation', status: 'DRAFT' },
+          { label: 'Ready to Ship', status: 'ALLOCATED' },
+          { label: 'Returns Requested', status: 'RETURN_REQUESTED' },
+        ].map((preset) => {
+          const active = filters.status === preset.status;
+          return (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => updateFilters({ status: preset.status })}
+              className={`rounded-full border px-3 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'border-[var(--color-primary)] bg-[var(--color-selected-bg)] text-[var(--color-primary)]'
+                  : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
+              }`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
       </div>
 
       <Card>
@@ -434,7 +447,9 @@ function OrdersDashboardContent() {
                         {o.orderNumber}
                       </Link>
                     </TableCell>
-                    <TableCell>{formatStatusLabel(o.sourceType)} / {formatStatusLabel(o.channelCode)}</TableCell>
+                    <TableCell>
+                      <PlatformBadge platform={o.channelCode} />
+                    </TableCell>
                     <TableCell>{o.customer?.fullName ?? 'Walk-in / Direct'}</TableCell>
                     <TableCell numeric>{o._count.items}</TableCell>
                     <TableCell numeric>{formatInrFromPaise(Number(o.totalPaise))}</TableCell>
@@ -442,9 +457,18 @@ function OrdersDashboardContent() {
                       <StatusIndicator tone={statusTone(o.status)} label={formatStatusLabel(o.status)} />
                     </TableCell>
                     <TableCell>
-                      <Link href={`/orders/${o.id}`} className="text-[12px] font-medium text-[var(--color-primary)] hover:underline">
-                        Manage
-                      </Link>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setQuickOrder(o)}
+                          className="text-[12px] font-medium text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)] cursor-pointer"
+                        >
+                          Quick view
+                        </button>
+                        <Link href={`/orders/${o.id}`} className="text-[12px] font-medium text-[var(--color-primary)] hover:underline">
+                          Manage
+                        </Link>
+                      </div>
                     </TableCell>
                   </tr>
                 ))}
@@ -489,6 +513,45 @@ function OrdersDashboardContent() {
           <input id="ord-csv-upload" type="file" accept=".csv" onChange={handleCsvUpload} className="text-[13px]" />
         </div>
       </Dialog>
+
+      <Drawer
+        open={Boolean(quickOrder)}
+        onClose={() => setQuickOrder(null)}
+        title={quickOrder ? `Order ${quickOrder.orderNumber}` : 'Order Summary'}
+        subtitle={quickOrder ? `${formatStatusLabel(quickOrder.channelCode)} · ${formatStatusLabel(quickOrder.sourceType)}` : undefined}
+      >
+        {quickOrder && (
+          <div className="space-y-4 text-[13px]">
+            <div className="flex items-center justify-between rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 p-3">
+              <span className="text-[var(--color-muted-foreground)]">Lifecycle Status</span>
+              <StatusIndicator tone={statusTone(quickOrder.status)} label={formatStatusLabel(quickOrder.status)} />
+            </div>
+            <div className="space-y-2 rounded-[10px] border border-[var(--color-border)] p-3">
+              <div className="flex justify-between">
+                <span className="text-[var(--color-muted-foreground)]">Customer</span>
+                <span className="font-medium">{quickOrder.customer?.fullName ?? 'Walk-in / Direct'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--color-muted-foreground)]">Line Items</span>
+                <span className="font-mono tabular-nums">{quickOrder._count.items}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--color-muted-foreground)]">Shipments / Invoices</span>
+                <span className="font-mono tabular-nums">
+                  {quickOrder._count.shipments} / {quickOrder._count.invoices}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-[var(--color-border)] pt-2 font-semibold">
+                <span>Order Total</span>
+                <span className="font-mono tabular-nums">{formatInrFromPaise(Number(quickOrder.totalPaise))}</span>
+              </div>
+            </div>
+            <Link href={`/orders/${quickOrder.id}`} className="block">
+              <Button className="w-full justify-center">Open Full Order Workspace</Button>
+            </Link>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }

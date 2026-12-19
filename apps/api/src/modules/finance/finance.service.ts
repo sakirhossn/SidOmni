@@ -1662,6 +1662,7 @@ export class FinanceService {
                 subtotalPaise: true,
                 discountPaise: true,
                 totalPaise: true,
+                createdAt: true,
                 items: {
                   select: {
                     skuSnapshot: true,
@@ -2016,6 +2017,16 @@ export class FinanceService {
           return available <= lowThreshold;
         }).length;
 
+        const dailyMap = new Map<string, { date: string; salesPaise: bigint; orderCount: number }>();
+        for (const o of orders) {
+          const dayKey = o.createdAt.toISOString().slice(0, 10);
+          const prev = dailyMap.get(dayKey) ?? { date: dayKey, salesPaise: 0n, orderCount: 0 };
+          prev.salesPaise += o.totalPaise;
+          prev.orderCount += 1;
+          dailyMap.set(dayKey, prev);
+        }
+        const dailyTrend = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+
         return {
           summary: {
             totalSalesPaise: totalSalesIncTaxPaise,
@@ -2048,6 +2059,7 @@ export class FinanceService {
             notifyChannelSyncFailure: orgSettings?.notifyChannelSyncFailure ?? true,
           },
           channelBreakdown: Array.from(channelMap.values()),
+          dailyTrend,
           fastMovingSkus,
           stockAgeing: ageing,
           supplierPerformance: Array.from(supPerfMap.values()),

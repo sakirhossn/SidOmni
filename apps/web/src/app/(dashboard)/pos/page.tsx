@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { StatusIndicator } from '@/components/ui/badge';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
+import { ProductCard } from '@/components/ui/product-card';
 
 interface CartLine {
   variantId: string;
@@ -71,7 +72,12 @@ interface PosCatalogVariant {
   variantName: string;
   sellingPricePaise: string;
   availableToSell: number;
-  product?: { name: string; gstRateBps: number } | null;
+  product?: {
+    name: string;
+    gstRateBps: number;
+    category?: { id: string; name: string } | null;
+    images?: Array<{ id: string }>;
+  } | null;
   barcodes?: Array<{ barcodeValue: string }>;
 }
 
@@ -120,6 +126,7 @@ export default function PosPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [catalogResults, setCatalogResults] = useState<PosCatalogVariant[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerId, setCustomerId] = useState('');
@@ -511,42 +518,77 @@ export default function PosPage() {
                 </Button>
               </div>
 
-              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {catalogResults
-                  .filter((v) => !inStockOnly || v.availableToSell > 0)
-                  .map((v) => {
-                    const stockTone = v.availableToSell <= 0 ? 'error' : v.availableToSell <= 5 ? 'warning' : 'success';
-                    const stockLabel = v.availableToSell <= 0 ? 'Out of Stock' : v.availableToSell <= 5 ? `Low (${String(v.availableToSell)})` : `In Stock (${String(v.availableToSell)})`;
-                    return (
+              {(() => {
+                const cats = Array.from(
+                  new Set(
+                    catalogResults
+                      .map((v) => v.product?.category?.name)
+                      .filter((c): c is string => Boolean(c)),
+                  ),
+                );
+                if (cats.length === 0) return null;
+                return (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCategoryFilter('ALL')}
+                      className={`rounded-full border px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
+                        categoryFilter === 'ALL'
+                          ? 'border-[var(--color-primary)] bg-[var(--color-selected-bg)] text-[var(--color-primary)]'
+                          : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
+                      }`}
+                    >
+                      All Categories
+                    </button>
+                    {cats.map((c) => (
                       <button
-                        key={v.id}
+                        key={c}
                         type="button"
-                        disabled={v.availableToSell <= 0}
-                        onClick={() => addToCart(v)}
-                        className="flex min-h-[68px] items-center justify-between gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-left transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--color-surface-secondary)] disabled:opacity-50"
+                        onClick={() => setCategoryFilter(c)}
+                        className={`rounded-full border px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
+                          categoryFilter === c
+                            ? 'border-[var(--color-primary)] bg-[var(--color-selected-bg)] text-[var(--color-primary)]'
+                            : 'border-[var(--color-border)] text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]'
+                        }`}
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-[11px] font-semibold text-[var(--color-muted-foreground)]">{v.masterSku}</span>
-                            <StatusIndicator tone={stockTone} label={stockLabel} />
-                          </div>
-                          <div className="mt-1 truncate text-[13px] font-medium">{v.product?.name} — {v.variantName}</div>
-                        </div>
-                        <div className="shrink-0 font-mono text-[14px] font-semibold tabular-nums">
-                          {formatInr(v.sellingPricePaise)}
-                        </div>
+                        {c}
                       </button>
+                    ))}
+                  </div>
+                );
+              })()}
+
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {catalogResults
+                  .filter((v) => (!inStockOnly || v.availableToSell > 0) && (categoryFilter === 'ALL' || v.product?.category?.name === categoryFilter))
+                  .map((v) => {
+                    const imgId = v.product?.images?.[0]?.id;
+                    const displayName = v.variantName && v.variantName !== 'Default'
+                      ? `${v.product?.name ?? ''} — ${v.variantName}`
+                      : (v.product?.name ?? v.variantName);
+                    return (
+                      <ProductCard
+                        key={v.id}
+                        name={displayName}
+                        sku={v.masterSku}
+                        pricePaise={Number(v.sellingPricePaise)}
+                        availableStock={v.availableToSell}
+                        categoryName={v.product?.category?.name}
+                        imageUrl={imgId ? `/api/v1/catalogue/images/${imgId}` : null}
+                        onSelect={() => addToCart(v)}
+                        actionLabel="Add"
+                      />
                     );
                   })}
               </div>
             </Card>
           </div>
 
-          <div className="space-y-4 lg:col-span-5">
+          <div className="space-y-4 lg:col-span-5 lg:sticky lg:top-20 lg:self-start">
             <Card>
               <h2 className="text-[16px] font-semibold">Current Bill ({cart.length} item(s))</h2>
 
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <select className={ctrlCls} aria-label="Customer" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
                   <option value="">Walk-in Customer</option>
                   {customers.map((c) => (
@@ -637,32 +679,67 @@ export default function PosPage() {
                 )}
               </div>
 
-              <div className="mt-4 space-y-1 border-t border-[var(--color-border)] pt-3 text-[13px]">
+              <div className="mt-4 space-y-1.5 border-t border-[var(--color-border)] pt-3 text-[13px]">
                 <div className="flex justify-between">
-                  <span className="text-[var(--color-muted-foreground)]">Subtotal</span>
+                  <span className="text-[var(--color-muted-foreground)]">Taxable Subtotal</span>
                   <span className="font-mono tabular-nums">{formatInr(cartTotals.subtotal)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[var(--color-muted-foreground)]">GST</span>
-                  <span className="font-mono tabular-nums">{formatInr(cartTotals.tax)}</span>
-                </div>
-                <div className="flex justify-between text-[16px] font-semibold">
+                {gstType === 'INTRA_STATE' ? (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--color-muted-foreground)]">CGST</span>
+                      <span className="font-mono tabular-nums">{formatInr(Math.floor(cartTotals.tax / 2))}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--color-muted-foreground)]">SGST</span>
+                      <span className="font-mono tabular-nums">{formatInr(cartTotals.tax - Math.floor(cartTotals.tax / 2))}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex justify-between">
+                    <span className="text-[var(--color-muted-foreground)]">IGST</span>
+                    <span className="font-mono tabular-nums">{formatInr(cartTotals.tax)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-[var(--color-border)] pt-2 text-[16px] font-semibold">
                   <span>Grand Total</span>
                   <span className="font-mono tabular-nums">{formatInr(cartTotals.total)}</span>
                 </div>
               </div>
 
               <div className="mt-4 space-y-2 border-t border-[var(--color-border)] pt-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] font-medium">Split Payments</span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setPayments((p) => [...p, { paymentMethod: 'UPI', amountInr: '0.00', referenceNumber: '' }])}
-                  >
-                    + Split
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium">Payments</span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setPayments([{ paymentMethod: 'CASH', amountInr: (cartTotals.total / 100).toFixed(2), referenceNumber: '' }])
+                      }
+                    >
+                      Exact Cash
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setPayments([{ paymentMethod: 'UPI', amountInr: (cartTotals.total / 100).toFixed(2), referenceNumber: 'UPI' }])
+                      }
+                    >
+                      Exact UPI
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setPayments((p) => [...p, { paymentMethod: 'UPI', amountInr: '0.00', referenceNumber: '' }])}
+                    >
+                      + Split
+                    </Button>
+                  </div>
                 </div>
                 {payments.map((p, idx) => (
                   <div key={idx} className="grid grid-cols-3 gap-2">

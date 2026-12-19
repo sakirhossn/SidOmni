@@ -37,11 +37,25 @@
   --color-neutral-status: #475569;
   --color-neutral-status-bg: #f1f5f9;
 
-  /* Radii & Motion */
+  /* Radii, Shadows & Motion */
   --radius-card: 12px;
   --radius-control: 8px;
   --radius-badge: 6px;
+  --shadow-card: 0 1px 2px rgba(21, 25, 24, 0.04), 0 1px 3px rgba(21, 25, 24, 0.03);
+  --shadow-elevated: 0 8px 24px rgba(21, 25, 24, 0.08);
   --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+
+  /* Chart Palette — Graphite & Neo Mint */
+  --chart-1: #047857;
+  --chart-2: #10b981;
+  --chart-3: #34d399;
+  --chart-4: #6ee7b7;
+  --chart-5: #475569;
+  --chart-6: #0369a1;
+  --chart-grid: #e2e8e5;
+
+  accent-color: var(--color-primary);
+  scrollbar-color: #cbd5e1 #f6f8f7;
 }
 
 html.light {
@@ -86,6 +100,18 @@ html.dark {
   --color-automation-bg: #2e1065;
   --color-neutral-status: #cbd5e1;
   --color-neutral-status-bg: #1e293b;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-elevated: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --chart-1: #34d399;
+  --chart-2: #10b981;
+  --chart-3: #059669;
+  --chart-4: #a7f3d0;
+  --chart-5: #94a3b8;
+  --chart-6: #7dd3fc;
+  --chart-grid: #252b28;
+
+  scrollbar-color: #303a34 #0d100f;
 }
 
 body {

@@ -96,11 +96,27 @@ const resolveExceptionSchema = z.object({
   variantId: z.uuid().optional(),
 });
 
-const meeshoPreviewSchema = z.object({
-  importType: z.enum(['ORDERS', 'CATALOGUE', 'INVENTORY', 'SHIPMENTS_RETURNS']),
-  fileName: z.string().trim().min(1).max(255),
-  csvText: z.string().min(1).max(2_000_000),
-});
+const meeshoImportTypeEnum = z.enum([
+  'ORDERS',
+  'CATALOGUE',
+  'SKU_MAPPING',
+  'INVENTORY',
+  'SHIPMENTS',
+  'CANCELLATIONS',
+  'RETURNS',
+  'SHIPMENTS_RETURNS',
+]);
+
+const meeshoPreviewSchema = z
+  .object({
+    importType: meeshoImportTypeEnum,
+    fileName: z.string().trim().min(1).max(255),
+    csvText: z.string().min(1).max(2_000_000).optional(),
+    base64Data: z.string().min(1).max(10_000_000).optional(),
+  })
+  .refine((v) => Boolean(v.csvText || v.base64Data), {
+    error: 'Either csvText or base64Data is required',
+  });
 
 const triggerSyncSchema = z.object({
   jobType: z.enum(['ORDER_PULL', 'CATALOGUE_PULL', 'INVENTORY_PUSH', 'TRACKING_PUSH', 'RECONCILE']),
@@ -314,14 +330,32 @@ export class ChannelsController {
     return this.channels.applyMeeshoFileImport(getAuthContext(req), accountId, importId, req.correlationId ?? '');
   }
 
+  @Get('accounts/:accountId/meesho/template')
+  @RequirePermissions('channel:read')
+  getMeeshoTemplate(
+    @Req() req: AuthenticatedRequest,
+    @Param('accountId', new ParseUUIDPipe()) accountId: string,
+    @Query('importType') importType?: string,
+    @Query('format') format?: string,
+  ) {
+    const parsedType = meeshoImportTypeEnum.safeParse(importType ?? 'ORDERS');
+    if (!parsedType.success) {
+      throw new BadRequestException({ errorCode: API_ERROR_CODES.VALIDATION_ERROR, message: 'Invalid Meesho importType' });
+    }
+    const fmt = format === 'xlsx' ? 'xlsx' : 'csv';
+    return this.channels.getMeeshoTemplate(getAuthContext(req), accountId, parsedType.data, fmt);
+  }
+
   @Get('accounts/:accountId/meesho/export')
   @RequirePermissions('channel:read')
   exportMeeshoCsv(
     @Req() req: AuthenticatedRequest,
     @Param('accountId', new ParseUUIDPipe()) accountId: string,
     @Query('type') type?: string,
+    @Query('format') format?: string,
   ) {
     const exportType = type === 'catalogue' ? 'catalogue' : 'inventory';
-    return this.channels.exportMeeshoCsv(getAuthContext(req), accountId, exportType);
+    const fmt = format === 'xlsx' ? 'xlsx' : 'csv';
+    return this.channels.exportMeeshoCsv(getAuthContext(req), accountId, exportType, fmt);
   }
 }

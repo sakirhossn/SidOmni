@@ -3,12 +3,15 @@ import React from 'react';
 export function Card({
   children,
   className = '',
+  id,
 }: {
   children: React.ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
     <section
+      id={id}
       className={`rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] p-5 ${className}`}
     >
       {children}

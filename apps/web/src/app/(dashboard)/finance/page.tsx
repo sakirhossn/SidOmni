@@ -3,12 +3,15 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getIndianFinancialYear, hasPermission, type RoleCode } from '@sidomni/shared';
-import { CheckCircle2, Download, Eye, FileSpreadsheet, IndianRupee, Landmark } from 'lucide-react';
+import { CheckCircle2, Download, Eye, FileSpreadsheet, IndianRupee, Landmark, Receipt, TrendingUp, Wallet } from 'lucide-react';
 import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-filter-bar';
 import { formatInrFromPaise as formatInr, formatStatusLabel } from '@/lib/presentation';
 import { apiFetch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { BarComparisonChart } from '@/components/ui/charts';
+import { KpiCard } from '@/components/ui/kpi-card';
+import { PlatformBadge } from '@/components/ui/marketplace-card';
 import { StatusIndicator } from '@/components/ui/badge';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
@@ -343,37 +346,68 @@ function FinanceContent() {
 
       {tab === 'overview' && overview && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Gross Sales (Incl. GST · {overview.summary.totalOrders})</div>
-              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.grossSalesPaise)}</div>
-              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
-                Taxable: {formatInr(overview.summary.taxableSalesPaise ?? '0')} · GST: {formatInr(overview.summary.gstTaxPaise ?? '0')}
-              </div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Customer Receivables (Direct/POS)</div>
-              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.customerReceivablesPaise)}</div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Est. Unsettled Receivables</div>
-              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.estimatedUnsettledOrderReceivablesPaise ?? overview.summary.marketplaceSettlementReceivablesPaise)}</div>
-              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
-                Confirmed settlements: {formatInr(overview.summary.confirmedSettlementReceivablesPaise ?? '0')}
-              </div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Supplier Payables</div>
-              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.supplierPayablesPaise)}</div>
-              <div className="mt-0.5 text-[11px] text-[var(--color-muted-foreground)]">
-                {locationFilter ? 'Location-scoped' : 'Org-wide (not channel-filtered)'}
-              </div>
-            </Card>
-            <Card>
-              <div className="text-[12px] text-[var(--color-muted-foreground)]">Marketplace Fees</div>
-              <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{formatInr(overview.summary.marketplaceFeesPaise)}</div>
-            </Card>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            <KpiCard
+              label={`Gross Sales (Incl. GST · ${String(overview.summary.totalOrders)})`}
+              value={formatInr(overview.summary.grossSalesPaise)}
+              icon={IndianRupee}
+              subtext={`Taxable: ${formatInr(overview.summary.taxableSalesPaise ?? '0')} · GST: ${formatInr(overview.summary.gstTaxPaise ?? '0')}`}
+            />
+            <KpiCard
+              label="Customer Receivables"
+              value={formatInr(overview.summary.customerReceivablesPaise)}
+              icon={Receipt}
+              tone="info"
+              subtext="Direct / POS open balances"
+            />
+            <KpiCard
+              label="Est. Unsettled Receivables"
+              value={formatInr(overview.summary.estimatedUnsettledOrderReceivablesPaise ?? overview.summary.marketplaceSettlementReceivablesPaise)}
+              icon={Wallet}
+              tone="warning"
+              subtext={`Confirmed settlements: ${formatInr(overview.summary.confirmedSettlementReceivablesPaise ?? '0')}`}
+            />
+            <KpiCard
+              label="Supplier Payables"
+              value={formatInr(overview.summary.supplierPayablesPaise)}
+              icon={Landmark}
+              subtext={locationFilter ? 'Location-scoped' : 'Org-wide (not channel-filtered)'}
+            />
+            <KpiCard
+              label="Marketplace Fees"
+              value={formatInr(overview.summary.marketplaceFeesPaise)}
+              icon={TrendingUp}
+              subtext={`Credit notes: ${formatInr(overview.summary.creditNotesPaise)}`}
+            />
           </div>
+
+          <Card>
+            <h2 className="mb-3 text-[16px] font-semibold">Operational Financial Summary</h2>
+            <BarComparisonChart
+              items={[
+                {
+                  label: 'Gross Sales (Incl. GST)',
+                  value: Math.max(0, Number(overview.summary.grossSalesPaise)),
+                  formattedValue: formatInr(overview.summary.grossSalesPaise),
+                },
+                {
+                  label: 'Taxable Sales (Excl. GST)',
+                  value: Math.max(0, Number(overview.summary.taxableSalesPaise ?? '0')),
+                  formattedValue: formatInr(overview.summary.taxableSalesPaise ?? '0'),
+                },
+                {
+                  label: 'Marketplace Settled',
+                  value: Math.max(0, Number(overview.summary.marketplaceSettledPaise)),
+                  formattedValue: formatInr(overview.summary.marketplaceSettledPaise),
+                },
+                {
+                  label: 'Supplier Payables',
+                  value: Math.max(0, Number(overview.summary.supplierPayablesPaise)),
+                  formattedValue: formatInr(overview.summary.supplierPayablesPaise),
+                },
+              ]}
+            />
+          </Card>
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="min-w-0">
@@ -394,7 +428,7 @@ function FinanceContent() {
                       {overview.salesRegister.map((o) => (
                         <tr key={o.id}>
                           <TableCell mono>{o.orderNumber}</TableCell>
-                          <TableCell>{o.channelCode}</TableCell>
+                          <TableCell><PlatformBadge platform={o.channelCode} /></TableCell>
                           <TableCell><StatusIndicator tone={statusTone(o.status)} label={o.status} /></TableCell>
                           <TableCell numeric mono>{formatInr(o.totalPaise)}</TableCell>
                         </tr>

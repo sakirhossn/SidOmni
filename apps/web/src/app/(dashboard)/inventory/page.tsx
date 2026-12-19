@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2, RefreshCw } from 'lucide-react';
+import { Boxes, CheckCircle2, IndianRupee, PackageCheck, RefreshCw, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
@@ -8,6 +8,8 @@ import { ActiveFilterBar, type ActiveFilterItem } from '@/components/ui/active-f
 import { StatusIndicator } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { KpiCard } from '@/components/ui/kpi-card';
+import { PageHeader } from '@/components/ui/page-header';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch, formatInrFromPaise } from '@/lib/api-client';
@@ -119,26 +121,21 @@ function InventoryOverviewContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[28px] font-semibold text-[var(--color-foreground)]">Inventory Overview</h1>
-          <p className="mt-1 text-[14px] text-[var(--color-muted-foreground)]">
-            Transactional stock balances per SKU and location with non-overlapping quantities.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={handleReconcile}>
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            <span>Reconcile Ledger</span>
-          </Button>
-          <Link
-            href="/inventory/adjustments"
-            className="inline-flex min-h-[40px] items-center rounded-[8px] bg-[var(--color-primary)] px-4 text-[14px] font-medium text-[var(--color-primary-foreground)]"
-          >
-            New Adjustment
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Inventory Overview"
+        subtitle="Transactional stock balances per SKU and location with non-overlapping quantities."
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={handleReconcile}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Reconcile Ledger</span>
+            </Button>
+            <Link href="/inventory/adjustments">
+              <Button size="sm">New Adjustment</Button>
+            </Link>
+          </>
+        }
+      />
 
       {reconcileResult && (
         <div role="status" className="flex items-center gap-2 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-[13px]">
@@ -151,26 +148,10 @@ function InventoryOverviewContent() {
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Physical On-Hand (Total)</p>
-          <p className="mt-1 text-[28px] font-semibold tabular-nums">{totalPhysical}</p>
-          <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Sellable + Reserved + Damaged</p>
-        </Card>
-        <Card>
-          <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Available-to-Sell (Total)</p>
-          <p className="mt-1 text-[28px] font-semibold tabular-nums">{totalAvailable}</p>
-          <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">max(0, Physical - Reserved - Damaged - Safety)</p>
-        </Card>
-        <Card>
-          <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">In-Transit (Total)</p>
-          <p className="mt-1 text-[28px] font-semibold tabular-nums">{totalInTransit}</p>
-          <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">Dispatched transfers awaiting receipt</p>
-        </Card>
-        <Card>
-          <p className="text-[12px] font-medium text-[var(--color-muted-foreground)]">Stock Valuation (Total)</p>
-          <p className="mt-1 text-[28px] font-semibold tabular-nums">{hasCost ? formatInrFromPaise(totalValPaise) : 'Restricted'}</p>
-          <p className="mt-1 text-[12px] text-[var(--color-muted-foreground)]">{hasCost ? 'Weighted average cost' : 'Requires inventory:cost:read'}</p>
-        </Card>
+        <KpiCard label="Physical On-Hand" value={String(totalPhysical)} icon={Boxes} subtext="Sellable + Reserved + Damaged" />
+        <KpiCard label="Available-to-Sell" value={String(totalAvailable)} icon={PackageCheck} tone="success" subtext="Sellable minus safety stock" />
+        <KpiCard label="In-Transit Stock" value={String(totalInTransit)} icon={Truck} tone="info" subtext="Transfers awaiting receipt" />
+        <KpiCard label="Stock Valuation" value={hasCost ? formatInrFromPaise(totalValPaise) : 'Restricted'} icon={IndianRupee} subtext={hasCost ? 'Weighted average cost' : 'Requires inventory:cost:read'} />
       </div>
 
       <Card>

@@ -300,7 +300,16 @@ export class PosService {
               : {}),
           },
           include: {
-            product: { select: { id: true, name: true, hsnCode: true, gstRateBps: true } },
+            product: {
+              select: {
+                id: true,
+                name: true,
+                hsnCode: true,
+                gstRateBps: true,
+                category: { select: { id: true, name: true } },
+                images: { select: { id: true }, orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }], take: 1 },
+              },
+            },
             barcodes: { select: { barcodeValue: true, barcodeType: true } },
           },
           take: 25,

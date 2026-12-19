@@ -1,12 +1,14 @@
 'use client';
 
-import { Archive, Columns3, Plus, Search } from 'lucide-react';
+import { Archive, Columns3, LayoutGrid, List, Package, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import { StatusIndicator } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
+import { PageHeader } from '@/components/ui/page-header';
+import { ProductCard } from '@/components/ui/product-card';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/states';
 import { DataTableWrapper, TableCell, TableHeadCell } from '@/components/ui/table';
 import { apiFetch, formatInrFromPaise } from '@/lib/api-client';
@@ -30,6 +32,7 @@ interface ProductRow {
   unitOfMeasurement: string;
   category?: { id: string; name: string } | null;
   brand?: { id: string; name: string } | null;
+  images?: Array<{ id: string }>;
   variants: ProductVariantRow[];
 }
 
@@ -48,6 +51,7 @@ export default function CataloguePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
   const [showColsMenu, setShowColsMenu] = useState(false);
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [visibleCols, setVisibleCols] = useState({
     category: true,
     brand: true,
@@ -107,53 +111,70 @@ export default function CataloguePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[28px] font-semibold leading-[1.2] text-[var(--color-foreground)]">
-            Master Product Catalogue
-          </h1>
-          <p className="mt-1 text-[14px] text-[var(--color-muted-foreground)]">
-            Centralized PIM for simple products, variants, bundles, HSN/GST, and internal SKUs ({total} total).
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {selectedIds.length > 0 && (
-            <Button variant="secondary" onClick={() => setConfirmArchiveOpen(true)}>
-              <Archive className="h-4 w-4" aria-hidden="true" />
-              <span>Archive ({selectedIds.length})</span>
-            </Button>
-          )}
-          <div className="relative">
-            <Button variant="secondary" onClick={() => setShowColsMenu((v) => !v)}>
-              <Columns3 className="h-4 w-4" aria-hidden="true" />
-              <span>Columns</span>
-            </Button>
-            {showColsMenu && (
-              <div className="absolute right-0 z-20 mt-1 w-48 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-sm">
-                {Object.entries(visibleCols).map(([k, val]) => (
-                  <label key={k} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-[13px] capitalize">
-                    <input
-                      type="checkbox"
-                      checked={val}
-                      onChange={() =>
-                        setVisibleCols((prev) => ({ ...prev, [k]: !prev[k as keyof typeof prev] }))
-                      }
-                    />
-                    <span>{k}</span>
-                  </label>
-                ))}
-              </div>
+      <PageHeader
+        title="Master Product Catalogue"
+        subtitle={`Centralized PIM for simple products, variants, bundles, HSN/GST, and internal SKUs (${String(total)} total).`}
+        actions={
+          <>
+            {selectedIds.length > 0 && (
+              <Button variant="secondary" size="sm" onClick={() => setConfirmArchiveOpen(true)}>
+                <Archive className="h-4 w-4" aria-hidden="true" />
+                <span>Archive ({selectedIds.length})</span>
+              </Button>
             )}
-          </div>
-          <Link
-            href="/catalogue/new"
-            className="inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-2 rounded-[8px] bg-[var(--color-primary)] px-4 text-[14px] font-medium text-[var(--color-primary-foreground)] hover:bg-[var(--color-primary-hover)]"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>New Product</span>
-          </Link>
-        </div>
-      </div>
+            <div className="inline-flex rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5">
+              <button
+                type="button"
+                aria-label="Table view"
+                onClick={() => setViewMode('table')}
+                className={`flex h-8 w-8 items-center justify-center rounded-[6px] cursor-pointer ${
+                  viewMode === 'table' ? 'bg-[var(--color-selected-bg)] text-[var(--color-primary)]' : 'text-[var(--color-muted-foreground)]'
+                }`}
+              >
+                <List className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Grid view"
+                onClick={() => setViewMode('grid')}
+                className={`flex h-8 w-8 items-center justify-center rounded-[6px] cursor-pointer ${
+                  viewMode === 'grid' ? 'bg-[var(--color-selected-bg)] text-[var(--color-primary)]' : 'text-[var(--color-muted-foreground)]'
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="relative">
+              <Button variant="secondary" size="sm" onClick={() => setShowColsMenu((v) => !v)}>
+                <Columns3 className="h-4 w-4" aria-hidden="true" />
+                <span>Columns</span>
+              </Button>
+              {showColsMenu && (
+                <div className="absolute right-0 z-20 mt-1 w-48 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-sm">
+                  {Object.entries(visibleCols).map(([k, val]) => (
+                    <label key={k} className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-[13px] capitalize">
+                      <input
+                        type="checkbox"
+                        checked={val}
+                        onChange={() =>
+                          setVisibleCols((prev) => ({ ...prev, [k]: !prev[k as keyof typeof prev] }))
+                        }
+                      />
+                      <span>{k}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+            <Link href="/catalogue/new">
+              <Button size="sm">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>New Product</span>
+              </Button>
+            </Link>
+          </>
+        }
+      />
 
       <Card>
         <search>
@@ -251,6 +272,33 @@ export default function CataloguePage() {
           title="No products found"
           description="Create your first master product or import a CSV/XLSX catalogue."
         />
+      ) : viewMode === 'grid' ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {products.map((p) => {
+              const firstVar = p.variants[0];
+              const imgId = p.images?.[0]?.id;
+              return (
+                <ProductCard
+                  key={p.id}
+                  name={p.name}
+                  sku={firstVar ? firstVar.masterSku : '—'}
+                  pricePaise={firstVar?.sellingPricePaise ?? 0}
+                  categoryName={p.category?.name ?? p.brand?.name ?? p.productType}
+                  imageUrl={imgId ? `/api/v1/catalogue/images/${imgId}` : null}
+                  footer={
+                    <Link
+                      href={`/catalogue/${p.id}`}
+                      className="text-[12px] font-medium text-[var(--color-primary)] hover:underline"
+                    >
+                      Edit Product →
+                    </Link>
+                  }
+                />
+              );
+            })}
+          </div>
+        </div>
       ) : (
         <Card>
           <DataTableWrapper label="Master product catalogue">
@@ -284,12 +332,21 @@ export default function CataloguePage() {
                       />
                     </TableCell>
                     <TableCell>
-                      <Link
-                        href={`/catalogue/${p.id}`}
-                        className="font-medium text-[var(--color-primary)] hover:underline"
-                      >
-                        {p.name}
-                      </Link>
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
+                          {p.images?.[0]?.id ? (
+                            <img src={`/api/v1/catalogue/images/${p.images[0].id}`} alt={p.name} className="h-full w-full object-cover" />
+                          ) : (
+                            <Package className="h-4 w-4 text-[var(--color-muted-foreground)]" aria-hidden="true" />
+                          )}
+                        </div>
+                        <Link
+                          href={`/catalogue/${p.id}`}
+                          className="font-medium text-[var(--color-primary)] hover:underline"
+                        >
+                          {p.name}
+                        </Link>
+                      </div>
                     </TableCell>
                     <TableCell mono>
                       {firstVar ? firstVar.masterSku : '—'}
